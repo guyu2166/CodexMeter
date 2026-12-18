@@ -45,7 +45,11 @@ namespace LocalQuota {
  [DataMember(Name="secondary")] public WindowQuota B;
 }
 [DataContract] sealed class Buckets { [DataMember(Name="codex")] public Bucket Codex; }
+[DataContract] sealed class UsageSummary {
+ [DataMember(Name="lifetimeTokens")] public long? Total;
+}
 [DataContract] sealed class Limits {
+ [DataMember(Name="summary")] public UsageSummary Summary;
  [DataMember(Name="rateLimits")] public Bucket Default;
  [DataMember(Name="rateLimitsByLimitId")] public Buckets Map;
 }
@@ -130,11 +134,11 @@ static class Cli {
     if(pick==null)throw new FileNotFoundException();
     return pick;
  }
- static DataContractJsonSerializer json=new DataContractJsonSerializer(typeof(Reply));
+
  public static Reply Parse(string s){
    if(string.IsNullOrEmpty(s)||s.Length>1048576)throw new InvalidDataException();
    using(var stream=new MemoryStream(Encoding.UTF8.GetBytes(s)))
-     return (Reply)json.ReadObject(stream);
+     return (Reply)new DataContractJsonSerializer(typeof(Reply)).ReadObject(stream);
  }
  // Bound the incoming line before deserialization. Keep unread bytes across RPC messages.
  sealed class Lines {
@@ -169,7 +173,9 @@ static class Cli {
     }
     throw new InvalidDataException();
  }
- public static Reading Read(){
+ // Merge coincident timers into a single verified, short-lived app-server.
+ public static CliSample Read(bool limits,bool activity,Action<Reading,string> publish){
+    var result=new CliSample();
     string exe=Locate();
     // Framework uses Console.InputEncoding to construct redirected stdin; a UTF-8 BOM breaks the first JSON line.
     try{ if(Console.InputEncoding.GetPreamble().Length!=0) Console.InputEncoding=new UTF8Encoding(false); }catch(IOException){}
@@ -194,16 +200,26 @@ static class Cli {
         drain.ContinueWith(t=>{GC.KeepAlive(t.Exception);},System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
         p.StandardInput.AutoFlush=true;
         if(p.StandardInput.Encoding.GetPreamble().Length!=0)p.StandardInput.WriteLine();
-        p.StandardInput.WriteLine(@"{""id"":1,""method"":""initialize"",""params"":{""clientInfo"":{""name"":""local_codex_meter"",""title"":""Codex Meter"",""version"":""2.1.3""}}}");
+        p.StandardInput.WriteLine(@"{""id"":1,""method"":""initialize"",""params"":{""clientInfo"":{""name"":""local_codex_meter"",""title"":""Codex Meter"",""version"":""2.3.1""}}}");
         if(Receive(lines,1,sw).Error!=null)throw new IOException();
         p.StandardInput.WriteLine(@"{""method"":""initialized"",""params"":{}}");
-        p.StandardInput.WriteLine(@"{""id"":2,""method"":""account/rateLimits/read"",""params"":{""excludeResetCreditDetails"":true}}");
-        var reply=Receive(lines,2,sw);
-        if(reply.Error!=null&&reply.Error.Code==-32602){
-           p.StandardInput.WriteLine(@"{""id"":3,""method"":""account/rateLimits/read"",""params"":{}}");
-           reply=Receive(lines,3,sw);
-        }
-        return Reading.From(reply);
+        if(limits)try{
+          p.StandardInput.WriteLine(@"{""id"":2,""method"":""account/rateLimits/read"",""params"":{""excludeResetCreditDetails"":true}}");
+          var reply=Receive(lines,2,sw);
+          if(reply.Error!=null&&reply.Error.Code==-32602){
+             p.StandardInput.WriteLine(@"{""id"":3,""method"":""account/rateLimits/read"",""params"":{}}");
+             reply=Receive(lines,3,sw);
+          }
+          result.Limits=Reading.From(reply);
+        }catch(Exception e){ result.Problem=Reason(e); }
+        if(limits)publish(result.Limits,result.Problem);
+        if(activity && sw.ElapsedMilliseconds<28000)try{
+          p.StandardInput.WriteLine(@"{""id"":7,""method"":""account/usage/read""}");
+          var u=Receive(lines,7,sw);
+          if(u.Error==null && u.Result!=null && u.Result.Summary!=null)
+              result.Tokens=u.Result.Summary.Total;
+        }catch(Exception){ result.Tokens=null; }
+        return result;
       }finally{
         try{p.StandardInput.Close();}catch{}
         try{if(!p.WaitForExit(3000))p.Kill();}catch{}

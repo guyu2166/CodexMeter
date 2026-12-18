@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
@@ -69,7 +69,7 @@ static class Face {
        Motion.Draw(g,pref.Theme,w/k,h/k,phase,Themes.Pop(pref.Theme),normal,pref.Transparent);
      }finally{g.Restore(state);}
    }
-   float left=((pref.Badge?39:9)+pref.Extra)*k,content=w-left-8*k;
+   float left=((pref.Badge?39:9)+pref.Extra)*k,content=w-left-(pref.Dot?15:8)*k;
    Color lineColor=pref.Accent(accent);
    if(pref.HasPortrait){
      Portrait.Paint(g,pref.Theme,0,(h-38*k)/2,38*k);
@@ -93,6 +93,17 @@ static class Face {
      }
    }
    g.SmoothingMode=SmoothingMode.AntiAlias;
+   if(pref.Dot){
+     float x=w-7.6f*k,y=h/2f-cut/2, radius=Math.Max(2.6f,3.55f*k);
+     Color dot=pref.Consuming?(pref.Bright?C(49,247,164):C(15,118,88)):(light?C(105,115,128):C(142,152,164));
+     using(var edge=new SolidBrush(Color.FromArgb(155,12,24,31)))
+     using(var ink=new SolidBrush(dot)){
+       if(pref.Consuming&&pref.Bright)using(var halo=new SolidBrush(Color.FromArgb(62,49,247,164)))
+            g.FillEllipse(halo,x-radius*1.75f,y-radius*1.75f,radius*3.5f,radius*3.5f);
+       g.FillEllipse(edge,x-radius-0.8f,y-radius-0.8f,radius*2+1.6f,radius*2+1.6f);
+       g.FillEllipse(ink,x-radius,y-radius,radius*2,radius*2);
+     }
+   }
    if(two){
      for(int i=0;i<2;i++){
        var a=data.Rows[i];
@@ -118,12 +129,17 @@ static class Face {
      }
    }
  }
- public static Icon IconImage() {
+ public static Icon IconImage(int dot=0) {
    using(var img=new Bitmap(32,32)){
      using(var g=Graphics.FromImage(img)){
        g.SmoothingMode=SmoothingMode.AntiAlias;
        g.Clear(Color.Transparent);g.FillEllipse(Brushes.Black,1,1,30,30);
        Ring(g,16,16,31,C(89,232,193),C(64,78,88),.77);
+       if(dot>0){
+          g.FillEllipse(Brushes.Black,17,17,15,15);
+          using(var brush=new SolidBrush(dot==1?C(142,152,164):dot==2?C(15,118,88):C(49,247,164)))
+             g.FillEllipse(brush,19,19,11,11);
+       }
      }
      var h=img.GetHicon();try{using(var t=Icon.FromHandle(h))return (Icon)t.Clone();}finally{DestroyIcon(h);}
    }
@@ -140,11 +156,12 @@ sealed class Meter : NativeWindow,IDisposable {
  [DllImport("user32.dll")] static extern bool EndPaint(IntPtr h,ref PaintStruct ps);
  [DllImport("user32.dll")] static extern bool InvalidateRect(IntPtr h,IntPtr r,bool erase);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool SetWindowText(IntPtr h,string s);
- readonly Action menu,refresh;
+ readonly Action menu,refresh,hover;
  readonly Appearance pref;
  public bool Light; public string Reason; public Reading Data;
  string stamp="";
- public Meter(IntPtr bar,Action open,Action query,Appearance options){
+ public Meter(IntPtr bar,Action open,Action query,Appearance options,Action over=null){
+   hover=over;
    pref=options;
    menu=open;refresh=query;
    var cp=new CreateParams{Parent=bar,Caption="刻度 · Codex",Style=0x44000000,ExStyle=0x08000080|(pref.Transparent?0x80000:0),X=0,Y=0,Width=1,Height=1};
@@ -169,6 +186,7 @@ sealed class Meter : NativeWindow,IDisposable {
     case 0x84:m.Result=new IntPtr(1);return;
     case 0x14: m.Result=new IntPtr(1);return;
     case 0x21: m.Result=new IntPtr(3);return;
+    case 0x200: if(hover!=null)hover();return;
     case 0x202: refresh();return;
     case 0x205: menu();return;
     case 0xf:

@@ -1,0 +1,125 @@
+using System;
+using System.Drawing;
+using System.Reflection;
+using System.Windows.Forms;
+using LocalQuota;
+using Pref=LocalQuota.Appearance;
+
+// Offline. The form is never shown. Mouse events are confined to this test instance.
+internal static class PanelRefreshCheck {
+    static int checks;
+    static void Check(bool ok,string name){
+        if(!ok)throw new InvalidOperationException(name);
+        ++checks;
+    }
+
+    static Point Center(Size size,int height){
+        Rectangle b=Board.RefreshBox;
+        return new Point((int)Math.Round((b.Left+b.Width*.5)*size.Width/Board.Width),
+                         (int)Math.Round((b.Top+b.Height*.5)*size.Height/height));
+    }
+
+    static void Geometry(){
+        Rectangle b=Board.RefreshBox;
+        int h=Board.Height(true,true,null);
+        Size normal=new Size(Board.Width,h);
+        Check(b.Width>0&&b.Height>0&&b.Top>=0&&b.Left>Board.Width*3/4&&b.Right<=Board.Width,
+              "button in upper right");
+        Check(!b.IntersectsWith(Rectangle.FromLTRB(936,42,Board.Width,69)),"no overlap with page controls");
+        Check(Board.RefreshHit(b.Location,normal,h),"left and top included");
+        Check(Board.RefreshHit(new Point(b.Right-1,b.Bottom-1),normal,h),"last interior pixel");
+        Check(!Board.RefreshHit(new Point(b.Right,b.Top),normal,h),"right edge excluded");
+        Check(!Board.RefreshHit(new Point(b.Left,b.Bottom),normal,h),"bottom edge excluded");
+        Check(!Board.RefreshHit(new Point(-1,-1),normal,h),"negative position");
+        Check(!Board.RefreshHit(new Point(1025,55),normal,h),"next page not refresh");
+
+        var samples=new[]{null,new RadarData{Rows=new RadarRow[9]},new RadarData{Rows=new RadarRow[12]}};
+        foreach(var table in samples)foreach(bool radar in new[]{true,false})foreach(bool ip in new[]{true,false}){
+            if(!radar&&!ip)continue;
+            h=Board.Height(radar,ip,table);
+            foreach(int dpi in new[]{72,96,120,144,168,192}){
+                var s=new Size(Board.Width*dpi/96,h*dpi/96);
+                Point c=Center(s,h);
+                Check(Board.RefreshHit(c,s,h),"scaled center");
+                Check(!Board.RefreshHit(new Point((b.Left-4)*s.Width/Board.Width,c.Y),s,h),"scaled left miss");
+                Check(!Board.RefreshHit(new Point((b.Right+4)*s.Width/Board.Width,c.Y),s,h),"scaled right miss");
+                Check(!Board.RefreshHit(new Point(c.X,(b.Top-4)*s.Height/h),s,h),"scaled upper miss");
+                Check(!Board.RefreshHit(new Point(c.X,(b.Bottom+4)*s.Height/h),s,h),"scaled lower miss");
+            }
+            // During a live data transition the panel can temporarily have its old height.
+            var resized=new Size(Board.Width,h*2);
+            Check(Board.RefreshHit(Center(resized,h),resized,h),"height scaled independently");
+        }
+    }
+
+    static void Mouse(HoverPanel panel,bool down,Point at,MouseButtons button){
+        var method=typeof(HoverPanel).GetMethod(down?"OnMouseDown":"OnMouseUp",
+            BindingFlags.Instance|BindingFlags.NonPublic);
+        method.Invoke(panel,new object[]{new MouseEventArgs(button,1,at.X,at.Y,0)});
+    }
+    static void Click(HoverPanel panel,Point start,Point end,MouseButtons button=MouseButtons.Left){
+        Mouse(panel,true,start,button);
+        Mouse(panel,false,end,button);
+    }
+
+    static void Gestures(bool radar,bool ip,int dpi){
+        int calls=0;
+        var settings=new Pref{Radar=radar,Ip=ip};
+        var feeds=new MonitorFeeds(
+            delegate{throw new InvalidOperationException("Unexpected radar request");},
+            delegate{throw new InvalidOperationException("Unexpected IP request");});
+        var state=new RefreshInfo{Quota="模拟额度",Busy=false,Cooldown=0};
+        using(var panel=new HoverPanel(settings,feeds,new ActivityMeter(),delegate{calls++;},delegate{return state;})){
+            int h=Board.Height(radar,ip,null);
+            panel.ClientSize=new Size(Board.Width*dpi/96,h*dpi/96);
+            Point button=Center(panel.ClientSize,h),other=new Point(panel.ClientSize.Width/2,button.Y);
+            Mouse(panel,false,button,MouseButtons.Left);
+            Click(panel,button,button,MouseButtons.Right);
+            Click(panel,other,button);
+            Click(panel,button,other);
+            Mouse(panel,false,button,MouseButtons.Left);
+            Check(calls==0,"unpaired, right and drag gestures ignored");
+
+            Mouse(panel,true,button,MouseButtons.Left);
+            Check(calls==0,"no refresh until release");
+            Mouse(panel,false,button,MouseButtons.Left);
+            Mouse(panel,false,button,MouseButtons.Left);
+            Check(calls==1,"one refresh for one left click");
+
+            state.Busy=true;
+            Click(panel,button,button);
+            Check(calls==1,"busy blocks click");
+            state.Busy=false;
+            state.Cooldown=1;
+            Click(panel,button,button);
+            Check(calls==1,"last cooldown second blocks click");
+
+            state.Cooldown=0;
+            Mouse(panel,true,button,MouseButtons.Left);
+            state.Busy=true;
+            Mouse(panel,false,button,MouseButtons.Left);
+            Check(calls==1,"request started while held");
+            state.Busy=false;
+            state.Error=true;
+            Click(panel,button,button);
+            Check(calls==2,"retry after quota failure");
+            Check(!panel.Visible,"form kept hidden");
+        }
+    }
+
+    [STAThread] static int Main(){
+        try{
+            Geometry();
+            foreach(int dpi in new[]{96,120,144,192}){
+                Gestures(true,true,dpi);
+                Gestures(false,true,dpi);
+                Gestures(true,false,dpi);
+            }
+            Console.WriteLine("Panel refresh checks: {0} passed",checks);
+            return 0;
+        }catch(Exception e){
+            Console.Error.WriteLine("PanelRefreshCheck failed after {0} checks: {1}",checks,e.GetBaseException().Message);
+            return 1;
+        }
+    }
+}

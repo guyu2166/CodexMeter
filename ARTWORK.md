@@ -1,6 +1,6 @@
 # 插画与标识说明
 
-`source/Classic.png` 与 `source/Art.png` 是主题立绘图集，`docs/images/` 里的封面和界面示例使用了这些图集。静态插画通过 OpenAI 图像生成工具辅助创作，未从用户桌面、个人照片或聊天记录中提取。界面截图使用内置绘制程序与模拟额度。
+`source/Classic.png` 与 `source/Art.png` 是主题立绘图集，`docs/images/` 里的封面和界面示例使用了这些图集。静态插画通过 OpenAI 图像生成工具辅助创作，未从用户桌面、个人照片或聊天记录中提取。界面截图由内置绘制程序生成，额度、IP 和用量状态均为演示数据。悬停预览中的模型测评来自 [CodexRadar 公开数据](https://codexradar.com/#iq) 的一次快照。
 
 | 作品 | 角色 |
 | --- | --- |
