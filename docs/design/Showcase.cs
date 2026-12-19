@@ -144,7 +144,7 @@ internal static class Showcase {
         using(var pen=new Pen(Ink(0x78FBE3,100),1.4f)) {
             g.FillPath(ink,version); g.DrawPath(pen,version);
         }
-        Label(g,"v2.3.2",1463,50,25,EN,true,Mint);
+        Label(g,"v2.3.3",1463,50,25,EN,true,Mint);
     }
     static void Gauge(Graphics g,int x,int y) {
         using(var pen=new Pen(Ink(0x466370),7.5f)) {

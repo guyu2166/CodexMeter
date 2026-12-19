@@ -11,9 +11,9 @@ using System.Reflection;
 [assembly: AssemblyTitle("刻度 · Codex 额度监控")]
 [assembly: AssemblyProduct("刻度 · Codex")]
 [assembly: AssemblyDescription("Local taskbar monitor for the installed Codex CLI")]
-[assembly: AssemblyVersion("2.3.2.0")]
-[assembly: AssemblyFileVersion("2.3.2.0")]
-[assembly: AssemblyInformationalVersion("2.3.2")]
+[assembly: AssemblyVersion("2.3.3.0")]
+[assembly: AssemblyFileVersion("2.3.3.0")]
+[assembly: AssemblyInformationalVersion("2.3.3")]
 namespace LocalQuota {
 sealed class Manager : NativeWindow,IDisposable {
  internal const string Tag="LocalCodexMeter.Manager.6F5E1A9A";
@@ -290,7 +290,7 @@ sealed class Manager : NativeWindow,IDisposable {
     hover.Close();showingMenu=true;
     IntPtr popup=CreatePopupMenu();int action=0;
     try{
-      AppendMenu(popup,1,UIntPtr.Zero,"刻度 · Codex   2.3.2   |   额度每 5 分钟刷新");
+      AppendMenu(popup,1,UIntPtr.Zero,"刻度 · Codex   2.3.3   |   额度每 5 分钟刷新");
       if(sample!=null){
         foreach(var a in sample.Rows)AppendMenu(popup,1,UIntPtr.Zero,
            (a.Duration==10080?"每周":a.Duration==300?"5 小时":a.Label)+"   "+(a.Due?"等待刷新":"剩余 "+a.Percent)+"   "+(a.Reset.HasValue?a.Reset.Value.ToLocalTime().ToString("MM/dd HH:mm:ss")+"  "+a.ResetLabel(DateTime.UtcNow):"未返回重置时间"));
@@ -459,7 +459,7 @@ internal static class Program {
    int last=Shell.LastButton(Shell.Descendant(bar,"MSTaskListWClass"),false),hit=0;
    foreach(int x in new[]{r.L+3,(r.L+r.R)/2,r.R-4})foreach(int y in new[]{r.T+3,(r.T+r.B)/2,r.B-4})
      if(Shell.WindowFromPoint(new Shell.Pt{X=x,Y=y})==meter)hit++;
-   Console.WriteLine("version=2.3.2");
+   Console.WriteLine("version=2.3.3");
    Console.WriteLine("layered="+((Shell.GetWindowLong(meter,-20)&0x80000)!=0));
    Console.WriteLine("parent="+Shell.ClassName(Shell.GetParent(meter))+" points="+hit+"/9");
    if(details){

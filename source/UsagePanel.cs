@@ -4,18 +4,22 @@ using System.Globalization;
 
 namespace LocalQuota {
 internal static partial class Board {
-    internal const int UsageHeight=232;
-    const int UsageLeft=148,UsageTop=58,UsageDX=24,UsageDY=22,UsageSize=20;
-    static readonly Color UsageZero=Color.FromArgb(40,60,78), UsageFuture=Color.FromArgb(17,29,41),
+    internal const int UsageHeight=197;
+    const int UsageLeft=100,UsageTop=51,UsageDX=17,UsageDY=19,UsageSize=15;
+    static readonly Color UsageZero=Color.FromArgb(40,60,78),
         UsageMissing=Color.FromArgb(47,57,71), UsageLow=Color.FromArgb(17,95,113),
         UsageMid=Color.FromArgb(24,171,158), UsageHigh=Color.FromArgb(154,250,195);
 
     // Drawing and hit-testing share the same design coordinates. Gutters are not cells.
     internal static Point UsageHit(Point designPoint,int y){
+        return UsageHit(designPoint,y,DateTime.Now);
+    }
+    internal static Point UsageHit(Point designPoint,int y,DateTime localNow){
         int dx=designPoint.X-UsageLeft,dy=designPoint.Y-y-UsageTop;
         if(dx<0||dx>=24*UsageDX||dy<0||dy>=7*UsageDY||dx%UsageDX>=UsageSize||dy%UsageDY>=UsageSize)
             return new Point(-1,-1);
-        return new Point(dx/UsageDX,dy/UsageDY);
+        int hour=dx/UsageDX,day=dy/UsageDY;
+        return day==6&&hour>localNow.Hour?new Point(-1,-1):new Point(hour,day);
     }
     static bool UsageCell(Point p){return p.X>=0&&p.X<24&&p.Y>=0&&p.Y<7;}
     static Color UsageTone(long value,long peak){
@@ -25,8 +29,15 @@ internal static partial class Board {
         return t<.5?Mix(UsageLow,UsageMid,t*2):Mix(UsageMid,UsageHigh,t*2-1);
     }
     static string UsageNumber(decimal n){return n.ToString("N0",CultureInfo.InvariantCulture);}
+    internal static string FormatTokens(decimal count){
+        if(count<10000m)return UsageNumber(count)+" Token";
+        // Round once after summation, promoting a rounded 10,000 万 to 1 亿.
+        bool useYi=count>=99999950m;
+        decimal value=Decimal.Round(count/(useYi?100000000m:10000m),2,MidpointRounding.AwayFromZero);
+        return value.ToString("0.##",CultureInfo.InvariantCulture)+(useYi?" 亿 Token":" 万 Token");
+    }
     static string UsageCounts(long tasks,decimal tokens){
-        return UsageNumber(tasks)+" 个任务   ·   "+UsageNumber(tokens)+" Token";
+        return UsageNumber(tasks)+" 个任务   ·   "+FormatTokens(tokens);
     }
 
     // Only aggregates enter this view. The axes follow the reader's local calendar.
@@ -62,75 +73,84 @@ internal static partial class Board {
             if(week.Partial&&week.Tokens[day,hour]==0&&week.Tasks[day,hour]==0)return -1;
             return week.Tokens[day,hour];
         }
+        internal bool Selectable(Point hover){return UsageCell(hover)&&Value(hover.Y,hover.X)!=-2;}
         internal string Detail(Point hover){
-            if(!UsageCell(hover))return !any?"":(week.Partial?"已统计   ":"合计   ")+UsageCounts(taskTotal,tokenTotal);
+            if(!Selectable(hover))return !any?"":(week.Partial?"已统计   ":"合计   ")+UsageCounts(taskTotal,tokenTotal);
             int d=hover.Y,h=hover.X;
             string when=First.AddDays(d).AddHours(h).ToString("MM/dd   HH':00'",CultureInfo.InvariantCulture)
                 +"–"+h.ToString("00",CultureInfo.InvariantCulture)+":59";
             long value=Value(d,h);
-            return when+"     "+(value==-2?"尚未到达":value==-1?"暂无数据":UsageCounts(week.Tasks[d,h],value));
+            return when+"     "+(value==-1?"暂无数据":UsageCounts(week.Tasks[d,h],value));
         }
     }
 
-    static void UsageLegend(Graphics g,int y){
-        Text(g,"Token",744,y+6,47,25,12.5f,Muted,true,StringAlignment.Near,"Segoe UI");
-        Text(g,"少",791,y+6,18,25,12,Muted);
-        for(int i=0;i<=5;i++)Fill(g,UsageTone(i*i,25),811+i*15,y+13,12,12,3);
-        Text(g,"多",904,y+6,19,25,12,Muted);
-        Line(g,Rule,925,y+11,925,y+27);
-        Fill(g,UsageFuture,941,y+12,14,14,3);
-        Line(g,Muted,945,y+22,951,y+16);
-        Text(g,"未来时段",962,y+6,80,25,12,Muted);
+    // Keep units and all digits visible even for a day of 24 maximum-sized counters.
+    static void UsageRight(Graphics g,string text,int x,int y,int width,int height,float size,Color color){
+        float scale=1;
+        if(text.Length*size>width){
+            using(var font=new Font("Microsoft YaHei UI",size,FontStyle.Bold,GraphicsUnit.Pixel))
+            using(var format=StringFormat.GenericTypographic){
+                float measured=g.MeasureString(text,font,PointF.Empty,format).Width;
+                if(measured>width-3)scale=(width-3)/measured;
+            }
+        }
+        if(scale>=1){
+            Text(g,text,x,y,width,height,size,color,true,StringAlignment.Far);
+            return;
+        }
+        var saved=g.Save();
+        try{
+            g.TranslateTransform(x+width,y);
+            g.ScaleTransform(scale,1);
+            Text(g,text,-width/scale,0,width/scale,height,size,color,true,StringAlignment.Far);
+        }finally{g.Restore(saved);}
     }
 
     internal static void UsageCard(Graphics g,int y,UsageWeek data,string status,Point hover,DateTime localNow){
-        var area=new Rectangle(20,y,1040,UsageHeight-10);
+        var area=new Rectangle(12,y,732,UsageHeight-8);
         if(!g.VisibleClipBounds.IntersectsWith(area))return;
         var view=new UsageView(data,localNow);
-        bool selected=UsageCell(hover);
-        Fill(g,Color.FromArgb(23,37,51),area.X,y,area.Width,area.Height,9);
-        for(int i=0;i<4;i++)Fill(g,UsageTone((i+1)*(i+1),16),37+(i%2)*9,y+11+(i/2)*9,7,7,1.6f);
-        Text(g,"近 7 天用量",61,y+5,89,27,14,Mint,true);
-        if(String.IsNullOrWhiteSpace(status))
-            status=data==null?"暂无本机用量":data.Partial?"部分记录不可用":"本机时间";
-        Text(g,status,151,y+6,143,25,12,data==null||data.Partial||status.Contains("上次")?Gold:Muted);
+        bool selected=view.Selectable(hover);
+        Fill(g,Color.FromArgb(23,37,51),area.X,y,area.Width,area.Height,8);
+        for(int i=0;i<4;i++)Fill(g,UsageTone((i+1)*(i+1),16),24+(i%2)*8,y+9+(i/2)*8,6.5f,6.5f,1.5f);
+        Text(g,"近 7 天用量",46,y+3,85,26,14,Mint,true);
+        if(String.IsNullOrWhiteSpace(status))status=data==null?"暂无本机用量":data.Partial?"部分记录不可用":"";
+        if(status.Length!=0)Text(g,status,132,y+3,136,26,12,Gold);
         string detail=view.Detail(hover);
-        bool compact=detail.Length>52;
+        bool compact=detail.Length>51;
         if(compact)detail=detail.Replace("     ","  ").Replace("   "," ");
-        if(selected)Fill(g,Color.FromArgb(26,61,71),298,y+6,428,26,6);
-        Text(g,detail,301,y+5,422,27,compact?10.5f:detail.Length>43?12:13.5f,
-             selected?Mint:Ink,true,StringAlignment.Center);
-        UsageLegend(g,y);
-        Text(g,"日期",37,y+33,100,22,12.5f,Muted,true);
-        Text(g,"任务数",748,y+33,103,22,12.5f,Muted,true,StringAlignment.Far);
-        Text(g,"Token 数",873,y+33,166,22,12.5f,Muted,true,StringAlignment.Far);
-        Line(g,Rule,734,y+38,734,y+207);
+        if(selected)Fill(g,Color.FromArgb(26,61,71),272,y+4,461,24,5);
+        UsageRight(g,detail,279,y+3,selected?444:453,26,compact?12:13.5f,selected?Mint:Ink);
+
+        Text(g,"日期",24,y+29,68,19,12,Muted,true);
+        Text(g,"任务数",522,y+29,68,19,12,Muted,true,StringAlignment.Far);
+        Text(g,"用量",600,y+29,132,19,12,Muted,true,StringAlignment.Far);
+        Line(g,Rule,514,y+33,514,y+179);
         for(int h=0;h<24;h++)
-            Text(g,h.ToString("00",CultureInfo.InvariantCulture),UsageLeft+h*UsageDX-2,y+33,24,22,
-                 12.5f,selected&&h==hover.X?Mint:Muted,true,StringAlignment.Center,"Segoe UI");
+            Text(g,h.ToString("00",CultureInfo.InvariantCulture),UsageLeft+h*UsageDX-1,y+29,UsageDX,19,
+                 11.5f,selected&&h==hover.X?Mint:Muted,true,StringAlignment.Center,"Segoe UI");
         for(int d=0;d<7;d++){
             DateTime date=view.First.AddDays(d);
             bool today=date==localNow.Date;
             int row=y+UsageTop+d*UsageDY;
             Color ink=selected&&d==hover.Y||today?Mint:Ink;
-            Text(g,date.ToString("MM/dd",CultureInfo.InvariantCulture),37,row-1,51,22,14,ink,true,StringAlignment.Near,"Segoe UI");
-            Text(g,today?"今天":"周"+"日一二三四五六"[(int)date.DayOfWeek],94,row-1,45,22,12.5f,today?Mint:Muted,today);
+            Text(g,date.ToString("MM/dd",CultureInfo.InvariantCulture),24,row-2,40,19,13,ink,true,StringAlignment.Near,"Segoe UI");
+            Text(g,today?"今天":"周"+"日一二三四五六"[(int)date.DayOfWeek],67,row-2,30,19,12,today?Mint:Muted,today);
             for(int h=0;h<24;h++){
                 int x=UsageLeft+h*UsageDX;
                 long value=view.Value(d,h);
-                Color shade=value==-2?UsageFuture:value==-1?UsageMissing:UsageTone(value,view.Peak);
-                Fill(g,shade,x,row,UsageSize,UsageSize,4);
-                if(value==-2)Line(g,Color.FromArgb(82,106,124),x+6,row+14,x+14,row+6);
-                if(value==-1)Line(g,Muted,x+7,row+10,x+13,row+10);
+                if(value==-2)continue;
+                Fill(g,value==-1?UsageMissing:UsageTone(value,view.Peak),x,row,UsageSize,UsageSize,3);
+                if(value==-1)Line(g,Muted,x+5,row+7.5f,x+10,row+7.5f);
                 if(selected&&hover.X==h&&hover.Y==d){
-                    using(var outline=Themes.Frame(x-.5f,row-.5f,UsageSize+1,UsageSize+1,4))
-                    using(var pen=new Pen(Color.White,1.6f))g.DrawPath(pen,outline);
+                    using(var outline=Themes.Frame(x-.5f,row-.5f,UsageSize+1,UsageSize+1,3))
+                    using(var pen=new Pen(Color.White,1.4f))g.DrawPath(pen,outline);
                 }
             }
             string tasks=view.Hours[d]>0?UsageNumber(view.Tasks[d]):"—";
-            string tokens=view.Hours[d]>0?UsageNumber(view.Tokens[d]):"—";
-            Text(g,tasks,748,row-1,103,22,tasks.Length>11?12:14,view.Tasks[d]>0?ink:Muted,true,StringAlignment.Far,"Segoe UI");
-            Text(g,tokens,868,row-1,171,22,tokens.Length>20?11:14,view.Tokens[d]>0?ink:Muted,true,StringAlignment.Far,"Segoe UI");
+            string tokens=view.Hours[d]>0?FormatTokens(view.Tokens[d]):"—";
+            UsageRight(g,tasks,522,row-2,68,19,tasks.Length>9?11:13,view.Tasks[d]>0?ink:Muted);
+            UsageRight(g,tokens,598,row-2,134,19,tokens.Length>16?11:12.5f,view.Tokens[d]>0?ink:Muted);
         }
     }
 }

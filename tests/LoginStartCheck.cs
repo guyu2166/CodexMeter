@@ -32,6 +32,7 @@ internal static class LoginStartCheck {
         Assert(LoginStart.Recognized(Legacy,null)&&LoginStart.Recognized(Portable,null),"known builds");
         var same=new string('F',64);
         Assert(LoginStart.Recognized("B60B7E7D9CC4964C2A8CD0AB0DDCE1DA8839BC498856DAFC998E49E4EC165DE8",null),"2.3.1 portable");
+        Assert(LoginStart.Recognized("2AEB922A7A09485B6A5AE61F3607D1072546CBB780A69F8519ACE3C1D16FE72C",null),"2.3.2 portable");
         Assert(LoginStart.Recognized(same,same),"local identical hashes");
         Assert(!LoginStart.Recognized(same,Legacy),"unknown hash");
         Assert(!LoginStart.Recognized(null,null)&&!LoginStart.Recognized("",""),"read error");

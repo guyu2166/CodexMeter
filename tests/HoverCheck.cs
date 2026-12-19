@@ -23,7 +23,7 @@ internal static class HoverCheck {
     static Bitmap Draw(Pref p,RadarData data,IpData ip,float scale){
         var bmp=new Bitmap((int)(Board.Width*scale),(int)(Board.Height(p.Radar,p.Ip,data,p.Reset)*scale),PixelFormat.Format32bppPArgb);
         using(var g=Graphics.FromImage(bmp))
-            Board.Draw(g,bmp.Size,p,data,"演示数据",ip,"示例地址", "用量增加",true,0,new RefreshInfo{Quota="额度已更新  11:33:08"});
+            Board.Draw(g,bmp.Size,p,data,"15 分钟前",ip,"3 分钟前",true,0,new RefreshInfo{Quota="额度 · 刚刚"});
         return bmp;
     }
     static Bitmap FaceTest(Pref p){

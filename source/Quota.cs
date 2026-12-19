@@ -204,7 +204,7 @@ static class Cli {
         drain.ContinueWith(t=>{GC.KeepAlive(t.Exception);},System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
         p.StandardInput.AutoFlush=true;
         if(p.StandardInput.Encoding.GetPreamble().Length!=0)p.StandardInput.WriteLine();
-        p.StandardInput.WriteLine(@"{""id"":1,""method"":""initialize"",""params"":{""clientInfo"":{""name"":""local_codex_meter"",""title"":""Codex Meter"",""version"":""2.3.2""}}}");
+        p.StandardInput.WriteLine(@"{""id"":1,""method"":""initialize"",""params"":{""clientInfo"":{""name"":""local_codex_meter"",""title"":""Codex Meter"",""version"":""2.3.3""}}}");
         if(Receive(lines,1,sw).Error!=null)throw new IOException();
         p.StandardInput.WriteLine(@"{""method"":""initialized"",""params"":{}}");
         if(limits)try{

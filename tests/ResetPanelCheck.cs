@@ -17,13 +17,17 @@ internal static class ResetPanelCheck {
         var ip=new IpData{Address="192.0.2.18",Risk=14,CountryCode="JP"};
         p.IpKnown=true;p.RegionSummary="常用 日本 · 10/24";p.Bright=true;
         using(var g=Graphics.FromImage(b))
-            Board.Draw(g,b.Size,p,radar,"演示数据",ip,"示例地址","用量增加",true,0,
-                new RefreshInfo{Quota="额度已更新  "+now.AddHours(8).ToString("HH:mm:ss",CultureInfo.InvariantCulture)},
+            Board.Draw(g,b.Size,p,radar,"12 分钟前",ip,"4 分钟前",true,0,
+                new RefreshInfo{Quota="额度 · 2 分钟前"},
                 false,false,data,stamp,now);
         return b;
     }
 
     static void Main(string[] args){
+        Check(Board.PurityColor(0)==Board.PurityColor(59.99)&&Board.PurityColor(59.99).R>Board.PurityColor(59.99).G,"below 60 red");
+        Check(Board.PurityColor(60)==Board.PurityColor(89.99)&&Board.PurityColor(60).G>190&&Board.PurityColor(60).R>200,"60 to 90 yellow");
+        Check(Board.PurityColor(90)==Board.PurityColor(100)&&Board.PurityColor(90).G>Board.PurityColor(90).R,"90 and above green");
+        Check(Board.PurityColor(null)!=Board.PurityColor(0)&&Board.PurityColor(null)!=Board.PurityColor(90),"missing score neutral");
         var t=new DateTime(2026,12,19,7,46,50,DateTimeKind.Utc);
         var p=new Appearance();
         Check(p.Reset&&p.Apply(74)&&!p.Reset&&!Appearance.Decode(p.Encode()).Reset,"independent off");
@@ -37,17 +41,17 @@ internal static class ResetPanelCheck {
             new ResetRecord{AtUtc=t.AddDays(-7),Occasion="示例"},
             new ResetRecord{AtUtc=t.AddDays(-15),Scope="所有付费用户"},
             new ResetRecord{AtUtc=t.AddDays(-370),Scope="付费用户"}}};
-        Check(Board.Prediction(null,t)=="暂无新预告"&&Board.Remaining(null,t)=="","no prediction");
+        Check(Board.Prediction(null,t)=="暂无"&&Board.Remaining(null,t)=="","no prediction");
         Check(Board.Prediction(r,t)=="12/20 08:00 前","CST and bound");
         Check(Board.Remaining(r,t)=="还剩 16 小时 13 分","match site minute");
         Check(Board.Remaining(r,r.AtUtc.Value.AddSeconds(-1))=="还剩 1 分钟","never zero minutes");
-        Check(Board.Remaining(r,r.AtUtc.Value)=="等待确认","zero");
-        Check(Board.Remaining(r,r.AtUtc.Value.AddMinutes(1))=="等待确认","deadline is not confirmation");
-        Check(Board.Prediction(r,t.AddDays(7))=="暂无新预告","stale cache");
+        Check(Board.Remaining(r,r.AtUtc.Value)==""&&Board.Prediction(r,r.AtUtc.Value)=="暂无","elapsed");
+        Check(Board.Prediction(r,r.AtUtc.Value.AddMinutes(1))=="暂无"&&Board.Remaining(r,r.AtUtc.Value.AddMinutes(1))=="","deadline is not confirmation");
+        Check(Board.Prediction(r,t.AddDays(7))=="暂无","stale cache");
         Check(Board.Beijing(new DateTime(2026,12,31,22,0,0,DateTimeKind.Utc),t)=="2027/01/01 06:00","year rollover");
         r.Bound="around";
         Check(Board.Prediction(r,t).EndsWith("左右")&&Board.Remaining(r,r.AtUtc.Value.AddMinutes(59))=="预计时段内","grace");
-        Check(Board.Remaining(r,r.AtUtc.Value.AddMinutes(61))=="等待确认","after grace");
+        Check(Board.Remaining(r,r.AtUtc.Value.AddMinutes(61))==""&&Board.Prediction(r,r.AtUtc.Value.AddMinutes(61))=="暂无","after grace");
         r.AtUtc=null;
         Check(Board.Prediction(r,t)=="时间待公布"&&Board.Remaining(r,t)=="已预告","no time given");
         Check(Board.Remaining(r,t.AddDays(2))=="等待确认","undated waiting");
@@ -64,10 +68,10 @@ internal static class ResetPanelCheck {
             }
             int h=Board.Height(radar,ip,demo,true);
             Check(h==Board.Height(radar,ip,demo,false)+Board.ResetHeight,"independent card size");
-            using(var b=Render(pref,demo,fixture,"上次成功 11:10 · 旧值",t,z)){
-                int y=(int)((h-(ip?91:12)-Board.ResetHeight+35)*z);
-                Check(b.GetPixel((int)(29*z),y).R==23,"card visible");
-                Check(Board.RefreshHit(new Point((int)(980*z),(int)(28*z)),b.Size,h),"manual refresh aligned");
+            using(var b=Render(pref,demo,fixture,"旧值 · 35 分钟前",t,z)){
+                int y=(int)((h-(ip?77:10)-Board.ResetHeight+35)*z);
+                Check(b.GetPixel((int)(17*z),y).R==23,"card visible");
+                Check(Board.RefreshHit(new Point((int)(688*z),(int)(28*z)),b.Size,h),"manual refresh aligned");
             }
             var area=new Rectangle(-1366,0,1366,720);
             Check(area.Contains(Board.Place(area,new Rectangle(-450,720,260,43),h,144)),"on-screen");
@@ -79,16 +83,18 @@ internal static class ResetPanelCheck {
             RadarData table;
             using(var f=File.OpenRead(args[1]))table=RadarData.Parse(PublicWeb.ReadBounded(f,true));
             Check(source!=null&&table!=null,"complete public datasets");
-            string stamp=now.AddHours(8).ToString("HH:mm",CultureInfo.InvariantCulture)+" 采样";
+            string stamp="12 分钟前";
             var week=new UsageWeek{FirstDay=now.ToLocalTime().Date.AddDays(-6)};
             var rng=new Random(246);
             for(int d=0;d<7;d++)for(int h=0;h<24;h++){
                 if(d==6&&h>now.ToLocalTime().Hour)continue;
                 if(h>=1&&h<7||rng.Next(10)<(h<8||h>21?7:2))continue;
                 week.Tasks[d,h]=rng.Next(1,1+(h<8?2:h>15?8:5));
-                week.Tokens[d,h]=week.Tasks[d,h]*rng.Next(1800,78000);
+                week.Tokens[d,h]=week.Tasks[d,h]*rng.Next(1800,78000)*9L;
             }
             using(var b=Render(new Appearance{Week=true,WeekData=week,WeekStatus=""},table,source,stamp,now,1f))b.Save("work/forecast-board.png",ImageFormat.Png);
+            var past=new ResetData{History=source.History};
+            using(var b=Render(new Appearance{Radar=false,Ip=false},null,past,stamp,now,1f))b.Save("work/no-forecast.png",ImageFormat.Png);
             using(var b=Render(new Appearance{Radar=false,Ip=false},null,source,stamp,now,1f))b.Save("work/forecast-only.png",ImageFormat.Png);
         }
         Console.WriteLine("Reset panel checks: "+count+" passed");

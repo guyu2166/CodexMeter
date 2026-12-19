@@ -33,6 +33,17 @@ internal static class SamplingCheck {
         }
     }
 
+    static void Age() {
+        var at=new DateTime(2026,12,31,23,59,44,DateTimeKind.Utc);
+        Check(RelativeTime.Age(at,at)=="刚刚","zero elapsed");
+        Check(RelativeTime.Age(at,at.AddMinutes(1).AddTicks(-1))=="刚刚","one tick before first minute");
+        Check(RelativeTime.Age(at,at.AddMinutes(1))=="1 分钟前","minute across year boundary");
+        Check(RelativeTime.Age(at,at.AddSeconds(239))=="3 分钟前","completed minutes only");
+        Check(RelativeTime.Age(at,at.AddDays(1))=="1440 分钟前","do not wrap at midnight");
+        Check(RelativeTime.Age(DateTime.MinValue,at)=="暂无数据","missing timestamp");
+        Check(RelativeTime.Age(at,at.AddSeconds(-1))=="时间异常","clock went backwards");
+    }
+
     static void Finish(WebSample<string> sample, long ms) {
         Check(SpinWait.SpinUntil(delegate {
             sample.Tick(true,ms);
@@ -52,10 +63,13 @@ internal static class SamplingCheck {
             return n==2 ? null : "address";
         },true,SamplingGate.IpInterval);
         Check(!ip.Tick(false,0) && !radar.Tick(false,0), "disabled startup");
+        Check(ip.Status(DateTime.UtcNow)=="暂无数据"&&radar.Status(true)=="暂无数据","no success timestamp yet");
         Check(radar.Tick(true,0) && radar.Busy && !ip.Tick(false,0), "radar only");
+        Check(radar.Status(DateTime.UtcNow)=="刷新中","pending initial read");
         Finish(radar,0);
         DateTime stamp=radar.At;
         Check(scores==1 && addresses==0 && radar.Data=="first table" && !radar.Failed && stamp!=DateTime.MinValue, "first table");
+        Check(radar.Status(stamp)=="刚刚"&&radar.Status(stamp.AddMinutes(3))=="3 分钟前","fresh table age");
         Check(ip.Tick(true,Minute), "independent IP start");
         Finish(ip,Minute);
         Check(ip.Data=="address" && addresses==1, "first address");
@@ -64,12 +78,15 @@ internal static class SamplingCheck {
         Check(!radar.Tick(true,TenMinutes+Minute) && ip.Tick(true,TenMinutes+Minute), "IP due before radar");
         Finish(ip,TenMinutes+Minute);
         Check(ip.Failed && ip.Data==null && ip.At==DateTime.MinValue, "address discarded on failure");
+        Check(ip.Status(stamp.AddMinutes(11))=="刷新失败","failure without retained data");
         Check(!ip.Tick(true,2*TenMinutes+Minute-1) && addresses==2, "IP failure does not advance retry");
         Check(ip.Tick(true,2*TenMinutes+Minute), "IP next scheduled attempt");
         Finish(ip,2*TenMinutes+Minute);
         Check(radar.Tick(true,HalfHour) && !ip.Tick(true,HalfHour), "independent deadlines");
+        Check(radar.Status(stamp.AddMinutes(30))=="刷新中","pending reread");
         Finish(radar,HalfHour);
         Check(radar.Failed && radar.Data=="first table" && radar.At==stamp, "table stale on exception");
+        Check(radar.Status(stamp.AddMinutes(31))=="旧值 · 31 分钟前","age since last successful fetch");
         Check(ip.Tick(false,HalfHour+1) && ip.Data==null && ip.At==DateTime.MinValue
             && !ip.Busy && !ip.Failed && radar.Data=="first table", "IP disabled and cleared");
         Check(!ip.Tick(true,HalfHour+2) && !ip.Busy && addresses==3, "toggle cannot trigger early query");
@@ -78,6 +95,7 @@ internal static class SamplingCheck {
         Check(radar.Tick(true,2*HalfHour), "table next scheduled attempt");
         Finish(radar,2*HalfHour);
         Check(!radar.Failed && radar.Data=="new table", "table recovery");
+        Check(radar.Status(radar.At)=="刚刚","recovered clock");
         Check(!radar.Tick(true,3*HalfHour-1) && radar.Tick(false,3*HalfHour) && radar.Data==null, "disable radar independently");
         Check(ip.Tick(true,3*HalfHour+Minute), "IP active while radar disabled");
         Finish(ip,3*HalfHour+Minute);
@@ -219,6 +237,7 @@ internal static class SamplingCheck {
         Manual();
         RateLimit();
         Clock();
+        Age();
         SwitchesAndFailures();
         InFlight();
         Reader();

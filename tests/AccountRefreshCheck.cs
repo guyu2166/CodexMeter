@@ -154,6 +154,7 @@ internal static class AccountRefreshCheck {
     static void Recovery(){
         int calls=0,totals=0;
         var first=Read(21);
+        first.Sampled=Base;
         var fresh=Read(22);
         var account=new AccountRefresh(new ActivityMeter(),delegate(bool q,bool u,Action<Reading,string> publish){
             if(u)Interlocked.Increment(ref totals);
@@ -161,13 +162,18 @@ internal static class AccountRefreshCheck {
             if(n==2||n==4)throw new TimeoutException();
             return new CliSample{Limits=n==1?first:fresh,Tokens=100};
         });
+        Check(account.Info(0,Base).Quota=="等待额度","no quota timestamp before first success");
         account.Step(0,At(0),true);
+        Check(account.Info(0,Base).Quota=="额度 · 刷新中","busy quota status");
         Pump(account,0,true);
         Check(account.Sample==first&&totals==1,"baseline before failure");
+        Check(account.Info(0,Base.AddSeconds(59)).Quota=="额度 · 刚刚","first minute");
+        Check(account.Info(0,Base.AddMinutes(3)).Quota=="额度 · 3 分钟前","elapsed quota minutes");
         account.Step(1000,At(1000),true,true);
         Pump(account,1000,true);
         Check(account.Sample==first&&account.Error!=null&&account.Successes==1,"old data retained on failed manual read");
         Check(account.Info(1000).Error&&account.Info(1000).Quota.Contains("旧值"),"visible stale data status");
+        Check(account.Info(1000,Base.AddMinutes(3)).Quota=="额度旧值 · 3 分钟前 · 将重试","retained quota uses last success");
         Check(!account.Step(15999,At(15999),true),"no premature retry");
         Check(account.Step(16000,At(16000),true),"retry in 15 seconds");
         Pump(account,16000,true);
@@ -190,6 +196,7 @@ internal static class AccountRefreshCheck {
         account.Step(now,At(now),false);
         Pump(account,now,false);
         Check(account.Sample==null && account.Info(now).Error,"first failure without stale data");
+        Check(account.Info(now,At(now)).Quota=="额度查询失败 · 将重试","failure without age");
         foreach(long delay in new long[]{15000,75000,150000,300000,600000,600000}){
             now+=delay;
             Check(!account.Step(now-1,At(now-1),false),"before backoff "+delay);
@@ -213,6 +220,7 @@ internal static class AccountRefreshCheck {
         Check(!account.Step(14999,At(14999),false)&&account.Step(15000,At(15000),false),"stale retry");
         Pump(account,15000,false);
         Check(account.Successes==1&&!account.Info(15000).Error&&account.Sample==fresh,"expiry cleared");
+        Check(account.Info(50000,At(50000)).Quota.Contains("重置"),"display uses supplied UTC at expiry");
         Check(!account.Step(52999,At(52999),false)&&account.Step(53000,At(53000),false),"reset plus three seconds");
         Pump(account,53000,false);
         Check(calls==3&&account.Successes==1,"repeated stale expiry is not success");

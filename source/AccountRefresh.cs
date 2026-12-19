@@ -41,12 +41,15 @@ internal sealed class AccountRefresh {
     internal int Cooldown(long ms){
         return (int)Math.Max(0,(manualDeadline-ms+999)/1000);
     }
-    internal RefreshInfo Info(long ms){
-        string last=Sample==null?"":Sample.Sampled.ToLocalTime().ToString("HH:mm:ss");
-        bool due=Sample!=null&&Sample.Due;
-        string label=Busy?"正在查询额度":Error!=null?
-            (Sample==null?"查询失败 · 将重试":"额度旧值 "+last+" · 将重试"):
-            due?"重置中 · 等待新读数":Sample==null?"等待额度":"额度已更新  "+last;
+    internal RefreshInfo Info(long ms){return Info(ms,DateTime.UtcNow);}
+    internal RefreshInfo Info(long ms,DateTime nowUtc){
+        bool due=false;
+        if(Sample!=null)foreach(var row in Sample.Rows){
+            if(row.Reset<=nowUtc){due=true;break;}
+        }
+        string label=Busy?"额度 · 刷新中":Error!=null?
+            (Sample==null?"额度查询失败 · 将重试":"额度旧值 · "+RelativeTime.Age(Sample.Sampled,nowUtc)+" · 将重试"):
+            due?"重置中 · 等待新读数":Sample==null?"等待额度":"额度 · "+RelativeTime.Age(Sample.Sampled,nowUtc);
         return new RefreshInfo{Busy=Busy,Cooldown=Cooldown(ms),Quota=label,Error=!Busy&&(Error!=null||due)};
     }
     internal bool Step(long ms,DateTime now,bool enableUsage,bool manual=false,bool all=false){

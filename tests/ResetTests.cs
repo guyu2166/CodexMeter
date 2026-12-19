@@ -47,7 +47,8 @@ internal static class ResetTests {
             Check(pending!=null && pending.AtUtc.Value.Kind==DateTimeKind.Utc && pending.AtUtc==Now.AddHours(12),"forecast UTC");
             Check(pending.AnnouncedUtc==Now.AddHours(-1) && pending.Bound=="before" && pending.Scope=="所有付费用户","forecast detail");
             Check(pending.Current(Now) && !pending.Awaiting(Now),"forecast active");
-            Check(!pending.Awaiting(Now.AddHours(12)) && pending.Awaiting(Now.AddHours(12).AddSeconds(1)),"past deadline requires confirmation");
+            Check(pending.Current(Now.AddHours(12).AddTicks(-1)) && !pending.Current(Now.AddHours(12)) &&
+                !pending.Awaiting(Now.AddHours(12).AddSeconds(1)),"cached forecast expires at deadline");
             Check(!pending.Current(Now.AddDays(7)) && !pending.Awaiting(Now.AddDays(7)),"expire cached forecast");
         } finally { System.Threading.Thread.CurrentThread.CurrentCulture=before; }
         var updated=Read(d,d.Replace("01-11","01-13"),d.Replace("01-11","01-12"));
@@ -66,11 +67,36 @@ internal static class ResetTests {
         Check(Read(a,Pending("new","2026-01-20T12:00:01Z")).Pending==null,"future post");
         Check(Read(a,Pending("old","2026-01-13T12:00:00Z")).Pending==null,"seven-day cutoff");
         Check(Read(a,Pending("old","2026-01-17T12:00:00Z","before","2026-01-18T20:00:00Z")).Pending==null,"superseded");
+        // Some rounds finish early, under a separate ID from the announcement.
+        var early=Completed("other-id","2026-01-20T11:15:00Z");
+        var next=Pending("newer","2026-01-20T11:45:00Z");
+        Check(Read(p,a,early).Pending==null && Read(early,p).History.Length==1,"newer completion even before forecast deadline");
+        Check(Read(early,p,next).Pending.AnnouncedUtc==Now.AddMinutes(-15),"newer forecast survives completion");
+        Check(Read(early,p,Pending("handoff","2026-01-20T11:15:00Z")).Pending!=null,"different round starts exactly at previous completion");
+        Check(Read(p,early.Replace("other-id","next")).Pending==null,"same ID confirmed before deadline");
+        Check(Read(p,early.Replace("codex","other")).Pending!=null,"unrelated completion cannot hide announcement");
+        Check(Read(p,early.Replace("11:15","12:01")).Pending!=null,"future completion cannot hide announcement");
+        foreach (string bound in new[]{"at","exact","before","after"}) {
+            var due=Pending("due","2026-01-20T11:30:00Z",bound,"2026-01-20T12:00:00Z");
+            var fresh=ResetData.Parse(Json(due),Now.AddTicks(-1));
+            Check(fresh.Pending!=null && !fresh.Pending.Current(Now),"cached expiry "+bound);
+            var expired=Read(due);
+            Check(expired!=null && expired.Pending==null && expired.History.Length==0,"deadline is not a completed reset "+bound);
+            Check(Read(due,p,a).Pending==null && Read(a,p,due).Pending==null,"do not revive superseded notice "+bound);
+            var rolling=due.Replace("scheduled","rolling_out");
+            Check(Read(rolling).Pending.Current(Now.AddMinutes(2)) && Read(rolling).History.Length==0,"ongoing after deadline "+bound);
+            Check(Read(rolling,Completed("last","2026-01-20T11:50:00Z")).Pending==null,"confirmed reset ends rollout "+bound);
+        }
         var noTime=Read(Pending("x","2026-01-19T12:00:00Z","",null).Replace("scheduled","rolling_out")).Pending;
         Check(noTime!=null && !noTime.AtUtc.HasValue && noTime.Stage=="rolling_out","no deadline");
-        Check(!noTime.Awaiting(Now) && noTime.Awaiting(Now.AddSeconds(1)),"one day without forecast");
-        var around=Read(Pending("y","2026-01-19T12:01:00Z","around","2026-01-20T11:00:00Z")).Pending;
-        Check(around.Bound=="around" && !around.Awaiting(Now) && around.Awaiting(Now.AddSeconds(1)),"one hour tolerance");
+        Check(noTime.Current(Now.AddDays(1)) && !noTime.Awaiting(Now.AddDays(1)),"explicit rollout has no countdown");
+        var undated=Read(Pending("x","2026-01-19T12:00:00Z","",null)).Pending;
+        Check(!undated.Awaiting(Now) && undated.Awaiting(Now.AddSeconds(1)),"one day without forecast");
+        var estimate=Pending("y","2026-01-19T12:01:00Z","around","2026-01-20T11:00:00Z");
+        var around=Read(estimate).Pending;
+        Check(around.Bound=="around" && around.Current(Now) && !around.Current(Now.AddTicks(1)),"one hour tolerance");
+        var afterGrace=ResetData.Parse(Json(a,estimate),Now.AddTicks(1));
+        Check(afterGrace.Pending==null && afterGrace.History.Length==1,"after grace confirmed history only");
         Check(!Read(p.Replace("before","invalid")).Pending.AtUtc.HasValue,"ambiguous bound");
         Check(!Read(p.Replace("2026-01-21T08:00:00+08:00","invalid")).Pending.AtUtc.HasValue,"invalid forecast");
         Check(Read(p.Replace("所有付费用户","<script>")).Pending.Scope=="","markup");

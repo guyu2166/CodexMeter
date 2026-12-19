@@ -7,6 +7,16 @@ using System.Threading;
 using System.Diagnostics;
 
 namespace LocalQuota {
+// Only for display. Polling and retries use the monotonic clock in SamplingGate.
+internal static class RelativeTime {
+    internal static string Age(DateTime atUtc,DateTime nowUtc){
+        if(atUtc==DateTime.MinValue)return "暂无数据";
+        if(nowUtc<atUtc)return "时间异常";
+        long minutes=(nowUtc-atUtc).Ticks/TimeSpan.TicksPerMinute;
+        return minutes==0?"刚刚":minutes.ToString(CultureInfo.InvariantCulture)+" 分钟前";
+    }
+}
+
 // All intervals use elapsed time. Mouse movement, repaint, manual quota refresh and wall-clock changes
 // cannot advance a website deadline. A missed period on resume schedules at most one request.
 internal sealed class SamplingGate {
@@ -68,7 +78,7 @@ internal static class PublicWeb {
         }
         var req=(HttpWebRequest)WebRequest.Create(url);
         req.Method="GET"; req.Credentials=null; req.PreAuthenticate=false; req.AllowAutoRedirect=false;
-        req.CookieContainer=null; req.KeepAlive=false; req.UserAgent="CodexMeter/2.3.2";
+        req.CookieContainer=null; req.KeepAlive=false; req.UserAgent="CodexMeter/2.3.3";
         req.Accept=source==Source.Radar?"text/html":"application/json";
         req.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;
         req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
@@ -170,11 +180,12 @@ internal sealed class WebSample<T> where T:class {
         }
         return changed;
     }
-    internal string Status(bool beijing=false){
-        if(Busy)return "正在采样";
-        if(Data==null)return Failed?"采样失败，等待下次":"等待下次采样";
-        string time=(beijing?At.AddHours(8):At.ToLocalTime()).ToString("HH:mm",System.Globalization.CultureInfo.InvariantCulture);
-        return Failed?"上次成功 "+time+" · 旧值":time+" 采样";
+    // Elapsed time is independent of the timezone used to display source events.
+    internal string Status(bool beijing=false){return Status(DateTime.UtcNow);}
+    internal string Status(DateTime nowUtc){
+        if(Busy)return "刷新中";
+        if(Data==null)return Failed?"刷新失败":"暂无数据";
+        return (Failed?"旧值 · ":"")+RelativeTime.Age(At,nowUtc);
     }
 }
 internal sealed class MonitorFeeds {

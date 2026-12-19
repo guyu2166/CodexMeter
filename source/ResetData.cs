@@ -13,15 +13,16 @@ internal sealed class ResetRecord {
     internal DateTime? AtUtc, AnnouncedUtc;
     internal string Stage, Bound, Scope, Occasion;
 
-    // Match AI Reset Alert's 7-day headline window and confirmation grace periods.
+    // Recheck cached notices while the panel is open, even between web samples.
     internal bool Current(DateTime nowUtc) {
-        return Stage!="completed" && AnnouncedUtc.HasValue && AnnouncedUtc.Value<=nowUtc &&
-            nowUtc-AnnouncedUtc.Value<TimeSpan.FromDays(7);
+        if (Stage=="completed" || !AnnouncedUtc.HasValue || AnnouncedUtc.Value>nowUtc ||
+            nowUtc-AnnouncedUtc.Value>=TimeSpan.FromDays(7)) return false;
+        if (Stage=="rolling_out" || !AtUtc.HasValue || nowUtc<AtUtc.Value) return true;
+        return Bound=="around" && nowUtc-AtUtc.Value<=TimeSpan.FromHours(1);
     }
     internal bool Awaiting(DateTime nowUtc) {
-        if (!Current(nowUtc)) return false;
-        if (!AtUtc.HasValue) return nowUtc-AnnouncedUtc.Value>TimeSpan.FromDays(1);
-        return nowUtc-AtUtc.Value>(Bound=="around"?TimeSpan.FromHours(1):TimeSpan.Zero);
+        return Current(nowUtc) && Stage!="rolling_out" && !AtUtc.HasValue &&
+            nowUtc-AnnouncedUtc.Value>TimeSpan.FromDays(1);
     }
 }
 
@@ -114,15 +115,18 @@ internal sealed class ResetData {
             var notice=Record(e,at,bound);
             if (!notice.AnnouncedUtc.HasValue) continue;
             valid=true;
-            if (!notice.Current(nowUtc)) continue;
+            // A reset may finish early, even with a different event ID. The next
+            // round can be announced at the exact instant its predecessor finishes.
+            if (notice.AnnouncedUtc>nowUtc || (latest.Count!=0 && notice.AnnouncedUtc<latest[0].AtUtc)) continue;
             if (at<notice.AnnouncedUtc || (bound!="before" && bound!="around" && bound!="after" && bound!="at"))
                 notice.AtUtc=null;
-            // A newer completed round supersedes a lingering announcement of the same or an earlier round.
-            if (completed.Count!=0 && notice.AnnouncedUtc<=completed[0].AtUtc &&
-                (!notice.AtUtc.HasValue || notice.AtUtc<=completed[0].AtUtc)) continue;
-            if (result.Pending==null || notice.AnnouncedUtc>result.Pending.AnnouncedUtc)
+            if (result.Pending==null || notice.AnnouncedUtc>result.Pending.AnnouncedUtc ||
+                (notice.AnnouncedUtc==result.Pending.AnnouncedUtc && notice.Stage=="rolling_out"))
                 result.Pending=notice;
         }
+        // Once the latest notice expires, do not revive an older forecast or
+        // manufacture a completion time from a deadline.
+        if (result.Pending!=null && !result.Pending.Current(nowUtc)) result.Pending=null;
         return valid ? result : null;
     }
 
