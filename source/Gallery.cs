@@ -82,7 +82,7 @@ sealed class Gallery : Form {
    TextAt(g,"Codex",126,25,19,muted,false);
    TextAt(g,"主题",211,26,17,ink,true);
    using(var pen=new Pen(Themes.RGB(0x36404f),1))g.DrawLine(pen,194,28,194,48);
-   TextAt(g,"v2.3.3",264,29,14,muted,false);
+   TextAt(g,"v2.5.1",264,29,14,muted,false);
    int currentId=Themes.Available(hover)?hover:options.Theme;
    bool anime=Themes.IsAnime(currentId)&&AnimePack.Installed;
    if(AnimePack.Installed){

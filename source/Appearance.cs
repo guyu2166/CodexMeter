@@ -10,7 +10,7 @@ sealed class Appearance {
  public bool Transparent=true,Animated=false,AfterApps=false;
  public bool Radar=true,Ip=true,MaskIp=false,Dot=true,Reset=true,LocalTokens=false,IpLamp=true,Week=false;
  // Transient paint state, never encoded in appearance.ini.
- public bool Consuming,Bright,IpKnown,IpAlert,IpBright;
+ public bool Consuming,IpKnown,IpAlert;
  public bool ShowIpLamp {get{return Ip&&IpLamp;}}
  public string RegionSummary;
  internal UsageWeek WeekData;

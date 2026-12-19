@@ -53,6 +53,88 @@ internal static class IpHistoryCheck {
         h.Observe(next.AddHours(26),"TW");
         Check(h.Summary(next.AddHours(26))=="常用 台湾 · 1/1","new baseline");
     }
+    const string A="192.0.2.10",B="192.0.2.11";
+    static void Addresses(){
+        var h=new IpRegionHistory(null);
+        var t=Start.AddMinutes(10);
+        Check(!h.RecentlyChanged(Start),"no IP samples");
+        h.ObserveAddress(Start,A);
+        foreach(string invalid in new[]{null,"","bad","10","127.1","[::1]","fe80::1%5","192.0.2.555"}){
+            h.ObserveAddress(Start.AddMinutes(1),invalid);
+            Check(!h.RecentlyChanged(Start.AddMinutes(1)),"failed check never changes the IP");
+        }
+        h.ObserveAddress(Start.AddMinutes(2),"::ffff:192.0.2.10");
+        Check(!h.RecentlyChanged(Start.AddMinutes(2)),"mapped IPv4 equivalent");
+        h.ObserveAddress(t,B);
+        Check(h.RecentlyChanged(t),"same-region change, no region data required");
+        h.ObserveAddress(t.AddHours(1),null);
+        h.ObserveAddress(t.AddHours(7),B);
+        Check(h.RecentlyChanged(t.AddHours(8).AddTicks(-1)),"still on at eight hours less one tick");
+        Check(!h.RecentlyChanged(t.AddHours(8)),"identical addresses and failures never renew");
+        h.ObserveAddress(t.AddHours(9),A);
+        h.ObserveAddress(t.AddHours(10),B);
+        h.ObserveAddress(t.AddHours(11),A);
+        Check(h.RecentlyChanged(t.AddHours(18))&&!h.RecentlyChanged(t.AddHours(19)),"returning to previous IP renews");
+        h.ForgetAddress();
+        h.ObserveAddress(t.AddHours(20),"2001:0DB8:0:0:0:0:0:1");
+        h.ObserveAddress(t.AddHours(21),"2001:db8::1");
+        Check(!h.RecentlyChanged(t.AddHours(21)),"pause drops baseline, IPv6 spelling normalized");
+        h.ObserveAddress(t.AddHours(22),"2001:db8::2");
+        Check(h.RecentlyChanged(t.AddHours(22)),"IPv6 change");
+        h.ObserveAddress(t.AddHours(21),B);
+        Check(!h.RecentlyChanged(t.AddHours(21))&&!h.RecentlyChanged(t.AddHours(22)),"clock rollback invalidates future events");
+    }
+    static void PersistChange(string file,string stamp){
+        var h=new IpRegionHistory(file);
+        var t=Start.AddMinutes(10).AddTicks(1);
+        h.Observe(Start,"JP");h.ObserveAddress(Start,A);
+        string original=File.ReadAllText(file);
+        Check(!h.RecentlyChanged(Start)&&!File.Exists(stamp),"first address stays in memory");
+        h.ObserveAddress(t.ToLocalTime(),B);
+        Check(File.ReadAllText(file)==original&&File.ReadAllText(stamp)=="CodexMeter.IPChange.1\r\n2026-12-31T16:08:00.0000001Z",
+            "only the UTC change time is persisted separately");
+        var restarted=new IpRegionHistory(file);
+        restarted.ObserveAddress(t.AddHours(1),A);
+        Check(restarted.RecentlyChanged(t.AddHours(8).AddTicks(-1)),"restart preserves previous deadline");
+        Check(!restarted.RecentlyChanged(t.AddHours(8))&&!File.Exists(stamp),"restart sample never extends the deadline");
+        restarted.ObserveAddress(t.AddHours(9),B);
+        Check(!h.RecentlyChanged(t.AddHours(9))&&File.Exists(stamp),"old instance cannot expire a newer timestamp");
+        Check(!new IpRegionHistory(file).RecentlyChanged(t.AddHours(8))&&!File.Exists(stamp),"future timestamp discarded after restart");
+        restarted.ObserveAddress(t.AddHours(10),A);
+        Check(restarted.Clear()&&!File.Exists(file)&&!File.Exists(stamp),"clear both files");
+        restarted.ObserveAddress(t.AddHours(11),B);
+        Check(!restarted.RecentlyChanged(t.AddHours(11))&&!File.Exists(stamp),"clear resets comparison and alert");
+    }
+    static void ProtectChange(string file,string stamp,string link){
+        var t=Start.AddMinutes(10);
+        foreach(string original in new[]{"","unrelated","CodexMeter.IPChange.1\r\ninvalid",
+            "CodexMeter.IPChange.1\r\n2026-12-31T16:08:00.0000000",new string('Z',4096)}){
+            File.WriteAllText(stamp,original,Encoding.ASCII);
+            var h=new IpRegionHistory(file);
+            Check(!h.RecentlyChanged(Start),"ignore invalid timestamp");
+            h.Observe(Start,"JP");h.ObserveAddress(Start,A);h.ObserveAddress(t,B);
+            Check(h.RecentlyChanged(t)&&File.ReadAllText(stamp)==original,"in-memory tracking with occupied name");
+            Check(!h.Clear()&&!File.Exists(file)&&File.ReadAllText(stamp)==original&&!h.RecentlyChanged(t),
+                "do not delete unfamiliar file, still clear region history");
+        }
+        File.Delete(stamp);
+        var known=new IpRegionHistory(file);
+        known.ObserveAddress(Start,A);known.ObserveAddress(t,B);
+        string saved=File.ReadAllText(stamp);
+        using(var locked=new FileStream(stamp,FileMode.Open,FileAccess.Read,FileShare.None)){
+            known.ObserveAddress(t.AddHours(7),A);
+            Check(known.RecentlyChanged(t.AddHours(8)),"locked file still permits in-memory renewal");
+            Check(!known.Clear()&&!known.RecentlyChanged(t.AddHours(8)),"clear reports a lock");
+        }
+        if(CreateHardLinkW(link,stamp,IntPtr.Zero)){
+            var h=new IpRegionHistory(file);
+            Check(!h.RecentlyChanged(t),"refuse hard-linked timestamp");
+            h.ObserveAddress(t,A);h.ObserveAddress(t.AddMinutes(10),B);
+            Check(!h.Clear()&&File.ReadAllText(stamp)==saved,"preserve linked timestamp on write and clear");
+            File.Delete(link);
+        }
+        Check(known.Clear()&&!File.Exists(stamp),"retry clear after lock released");
+    }
     static void Persist(string file){
         var h=new IpRegionHistory(file);
         for(int i=0;i<24;i++)h.Observe(Start.AddHours(i),i<10?"JP":i<18?"TW":"US");
@@ -125,7 +207,7 @@ internal static class IpHistoryCheck {
     }
     static int Main(){
         string dir=Path.Combine(Path.GetTempPath(),"test-regions-"+Guid.NewGuid().ToString("N"));
-        string file=Path.Combine(dir,"ip-regions.txt"),link=Path.Combine(dir,"link.txt");
+        string file=Path.Combine(dir,"ip-regions.txt"),link=Path.Combine(dir,"link.txt"),stamp=Path.Combine(dir,"ip-change.txt");
         Directory.CreateDirectory(dir);
         try{
             ParseChecks();
@@ -133,7 +215,10 @@ internal static class IpHistoryCheck {
             Persist(file);
             ClearFailures(file);
             Protected(file,link);
-            Console.WriteLine("IP region history checks: {0} passed",checks);
+            Addresses();
+            PersistChange(file,stamp);
+            ProtectChange(file,stamp,link);
+            Console.WriteLine("IP address and region history checks: {0} passed",checks);
             return 0;
         }catch(Exception ex){
             Console.Error.WriteLine(ex.ToString());
@@ -141,6 +226,7 @@ internal static class IpHistoryCheck {
         }finally{
             if(File.Exists(link))File.Delete(link);
             if(File.Exists(file))File.Delete(file);
+            if(File.Exists(stamp))File.Delete(stamp);
             Directory.Delete(dir);
         }
     }

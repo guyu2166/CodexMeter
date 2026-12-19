@@ -128,7 +128,7 @@ internal static class Showcase {
             Dot(g,dot,135,7,Mint);
             Paint(g,en,dot+32+b/2,135,Ink(0xFFFFFF),Ink(0xDEFBF8));
         }
-        string[] sections={"任务栏额度","七天用量","重置预测","模型测评","出口 IP"};
+        string[] sections={"任务栏额度","双状态灯","七天用量","重置预测","出口 IP"};
         float[] widths=new float[sections.Length];
         float width=0;
         for(int i=0;i<sections.Length;i++)
@@ -144,7 +144,7 @@ internal static class Showcase {
         using(var pen=new Pen(Ink(0x78FBE3,100),1.4f)) {
             g.FillPath(ink,version); g.DrawPath(pen,version);
         }
-        Label(g,"v2.3.3",1463,50,25,EN,true,Mint);
+        Label(g,"v2.5.1",1463,50,25,EN,true,Mint);
     }
     static void Gauge(Graphics g,int x,int y) {
         using(var pen=new Pen(Ink(0x466370),7.5f)) {
@@ -178,7 +178,7 @@ internal static class Showcase {
         Row(g,328,"周余","76%","12/24 10:30","4d后重置");
         Row(g,378,"5h余","62%","12/20 12:30","2h后重置");
         Dot(g,1104,328,14,Ink(0x4FFFAA,34)); Dot(g,1104,328,7.5f,Ink(0x57F7AA));
-        Dot(g,1104,378,14,Ink(0x68B7FF,33)); Dot(g,1104,378,7.5f,Ink(0x68B7FF));
+        Dot(g,1104,378,14,Ink(0xFF9A2B,33)); Dot(g,1104,378,7.5f,Ink(0xFF9A2B));
         for(int i=0;i<2;i++) {
             float x=562+275*i;
             using(var pen=new Pen(Ink(0x42616E),6)) {

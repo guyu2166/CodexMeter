@@ -15,7 +15,7 @@ internal static class ResetPanelCheck {
         int h=Board.Height(p.Radar,p.Ip,radar,p.Reset,p.Week);
         var b=new Bitmap((int)(scale*Board.Width),(int)(scale*h));
         var ip=new IpData{Address="192.0.2.18",Risk=14,CountryCode="JP"};
-        p.IpKnown=true;p.RegionSummary="常用 日本 · 10/24";p.Bright=true;
+        p.IpKnown=true;p.RegionSummary="常用 日本 · 10/24";p.IpAlert=true;
         using(var g=Graphics.FromImage(b))
             Board.Draw(g,b.Size,p,radar,"12 分钟前",ip,"4 分钟前",true,0,
                 new RefreshInfo{Quota="额度 · 2 分钟前"},

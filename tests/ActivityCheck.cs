@@ -23,7 +23,7 @@ internal static class ActivityCheck {
         Check(!m.Active(Start), "no samples");
         Sample(m, Start, 0, false, "zero baseline");
         Sample(m, Start.AddMinutes(1), 1, true, "one token across UTC midnight");
-        Sample(m, Start.AddMinutes(2), 1, false, "unchanged counter stops blinking");
+        Sample(m, Start.AddMinutes(2), 1, false, "unchanged counter dims the lamp");
         Sample(m, Start.AddMinutes(3), 9007199254740992L, true, "large increase");
         Sample(m, Start.AddMinutes(4), 9007199254740993L, true, "one token above double precision");
         Sample(m, Start.AddMinutes(5), long.MaxValue, true, "maximum counter");
@@ -85,7 +85,7 @@ internal static class ActivityCheck {
         Check(m.Active(t)&&m.Available(t),"weekly growth without token reply");
         t=t.AddMinutes(1);
         m.Observe(t,null,new Reading(Window(31,10080,1500)));
-        Check(!m.Active(t)&&m.Comparable,"flat weekly quota stops blinking");
+        Check(!m.Active(t)&&m.Comparable,"flat weekly quota dims the lamp");
         t=t.AddMinutes(1);
         m.Observe(t,99,new Reading(Window(33,10080,1600)));
         Check(!m.Active(t)&&!m.Comparable,"different reset and missing prior total");
@@ -171,10 +171,43 @@ internal static class ActivityCheck {
         Sample(m, Start.AddMinutes(2), Total(UsageReply("null")), false, "missing decoded counter");
     }
 
+    // Exercise the same state transition used by the taskbar, tray and open hover panel.
+    static void Indicators() {
+        var p=new Appearance();
+        var history=new IpRegionHistory(null);
+        var usage=new ActivityMeter();
+        DateTime t=Start.AddMinutes(10);
+        history.ObserveAddress(Start,"192.0.2.1");
+        Check(!Manager.SetIndicators(p,usage,history,Start),"first address stays dark");
+        usage.Signal(t.AddSeconds(-1));
+        Check(Manager.SetIndicators(p,usage,history,t.AddSeconds(-1))&&p.Consuming&&!p.IpAlert,
+              "usage alone");
+        history.ObserveAddress(t,"192.0.2.2");
+        Check(Manager.SetIndicators(p,usage,history,t)&&p.Consuming&&p.IpAlert,
+              "both lamps light, no region needed");
+        for(int i=1;i<59*4;i++)
+            Check(!Manager.SetIndicators(p,usage,history,t.AddMilliseconds(250*i))&&p.Consuming&&p.IpAlert,
+                  "no periodic brightness change or redraw");
+        Check(Manager.SetIndicators(p,usage,history,t.AddSeconds(59))&&!p.Consuming&&p.IpAlert,
+              "local activity ends independently");
+        p.IpLamp=false;
+        Check(Manager.SetIndicators(p,usage,history,t.AddMinutes(1))&&!p.IpAlert,"IP lamp disabled");
+        p.IpLamp=true;
+        Check(Manager.SetIndicators(p,usage,history,t.AddMinutes(2))&&p.IpAlert,"remaining IP interval restored");
+        var deadline=t.AddHours(8);
+        Check(!Manager.SetIndicators(p,usage,history,deadline.AddTicks(-1))&&p.IpAlert,"no extra IP polling");
+        Check(Manager.SetIndicators(p,usage,history,deadline)&&!p.IpAlert&&!p.Consuming,
+              "expire without new IP sample");
+        usage.Signal(deadline);
+        p.Dot=false;
+        Check(!Manager.SetIndicators(p,usage,history,deadline)&&!p.Consuming,"usage disabled");
+    }
+
     static int Main() {
         try {
             Usage();
             Timing();
+            Indicators();
             Windows();
             Missing(null, "null");
             Missing(-1, "negative");

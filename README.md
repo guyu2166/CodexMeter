@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/cover.png" alt="刻度 CodexMeter，任务栏双额度、用量灯和地区灯。一二布布与线条小狗主题" width="100%">
+  <img src="docs/images/cover.png" alt="刻度 CodexMeter，任务栏双额度、用量灯和 IP 变化灯。一二布布与线条小狗主题" width="100%">
 </p>
 
 <h1 align="center">刻度 · CodexMeter</h1>
@@ -10,15 +10,21 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/guyu2166/CodexMeter/releases/download/v2.3.3/CodexMeter-v2.3.3-win-x64.exe"><strong>下载 v2.3.3 免安装版</strong></a>　·　
-  <a href="https://github.com/guyu2166/CodexMeter/releases/download/v2.3.3/CodexMeter-v2.3.3-Anime.zip">可选动漫包</a>　·　
-  <a href="https://github.com/guyu2166/CodexMeter/releases/download/v2.3.3/SHA256SUMS.txt">SHA-256 校验</a>　·　
+  <a href="https://github.com/guyu2166/CodexMeter/releases/download/v2.5.1/CodexMeter-v2.5.1-win-x64.exe"><strong>下载 v2.5.1 免安装版</strong></a>　·　
+  <a href="https://github.com/guyu2166/CodexMeter/releases/download/v2.5.1/CodexMeter-v2.5.1-Anime.zip">可选动漫包</a>　·　
+  <a href="https://github.com/guyu2166/CodexMeter/releases/download/v2.5.1/SHA256SUMS.txt">SHA-256 校验</a>　·　
   <a href="SECURITY.md">隐私与安全</a>
 </p>
 
-## v2.3.3 有什么新功能
+## v2.5.1 有什么新功能
 
-**悬停面板更紧凑。** 同一屏幕和显示设置下，宽度调整为旧版的 70%，高度调整为 85%。测评、个人额度、重置预测和 IP 分别显示距最近一次成功刷新的时间。首分钟显示“刚刚”，之后显示“几分钟前”。未检测到新用量时，面板不再显示空闲提示。
+**两盏灯都改为常亮或变暗。** 上方绿灯表示检测到 Codex 用量增加。下方橙灯表示最近 8 小时内检测到出口 IP 变化。两盏灯独立判断，没有相应活动时显示暗灰色。任务栏、托盘和悬停面板均取消闪烁，主题动态背景仍可单独开关。
+
+**同一地区换 IP 也能识别。** 每次检测到新地址都从该次检测起重新计时，包括切回原地址。满 8 小时后自动变暗，无需等待下次联网。近 24 小时的常用地区统计仍在面板中显示。
+
+## 悬停面板
+
+测评、额度、重置预测和 IP 分别显示距上次成功刷新的时间。首分钟显示“刚刚”，之后显示“几分钟前”。
 
 **七天用量热力图**　右键 → 悬停面板与用量指示 → 近七天用量。每天一行，每小时一格。颜色越亮，Token 越多。移到任一格查看该小时的任务数和 Token 数，行末显示当天合计。总计、每日用量和小时明细均按万或亿显示 Token，不足一万时保留整数。
 
@@ -28,8 +34,8 @@
 | --- | --- |
 | 重置预测 | [AI 哨兵](https://airesetalert.com/) 的 Codex 公开预告、倒计时及最近 3 次已确认的重置，均为北京时间。保留“前”和“左右”等限定。重置完成且没有新预告时显示“暂无”。已过期的预告不会自动成为已完成记录 |
 | 任务栏额度 | 周额度和 5 小时额度按账户实际返回显示，重置时间取本机时区。账户的个人重置时间与上方公开事件分开显示 |
-| 用量灯 | 绿色闪烁表示检测到新用量，灰色表示暂未检测到或正在建立基线。本机即时检测可识别账户数据延迟时的短任务 |
-| IP 灯 | 蓝灯表示当前地区与近 24 个小时内最常出现的地区一致。偏离时橙灯闪烁，恢复时停止。缺少有效地区时为灰色 |
+| 用量灯 | 检测到新用量时绿灯常亮，空闲或正在建立基线时变暗。本机即时检测可识别账户数据延迟时的短任务 |
+| IP 灯 | 最近 8 小时内检测到出口地址变化时橙灯常亮。相同地址、查询失败或仅地区标签变化不会重新计时 |
 | 模型测评 | [CodexRadar](https://codexradar.com/#iq) 按推理档位列出五题总分、测评参考费用（美元）和耗时（分钟）。空档用横线标记。超过 10 行可翻页 |
 | 出口 IP | [IPPure](https://ippure.com/MyIP-Info-API) 提供出口和风险分。纯净度按 100 减风险分换算。低于 60 显示红色，60 至不足 90 显示黄色，达到 90 显示绿色。无有效风险分时不换算。使用分流时，该请求的出口可能与 Codex 的出口不同 |
 
@@ -48,7 +54,7 @@
 | 右键 → 任务栏位置 | 选择紧贴通知区左侧或跟随最后一个应用图标 |
 | 右键 → 主题预览与选择 | 按 T 切换透明背景，按 D 切换动态光效。点击主题保存，Esc 取消 |
 
-手动刷新额度后有 15 秒防连点倒计时。各网站和圆点独立限制重复请求，正在取数的项目沿用本次结果。重启程序会重新获取初始数据。
+手动刷新额度后有 15 秒防连点倒计时。各网站和用量灯独立限制重复请求，正在取数的项目沿用本次结果。重启程序会重新获取初始数据。
 
 ## 采样与统计
 
@@ -61,7 +67,8 @@
 | 出口 IP | 10 分钟 | 查询失败时清空本次显示。遇到 HTTP 429 延后重试，遵守可解析的 Retry-After |
 
 - **任务与 Token**　按本机日期统计今天及前 6 天。每条 `task_started` 计一次，包含有本地记录的子任务。Token 按每个会话文件的 `total_tokens` 正增量归入事件所在小时，重复值不累加，下降时重建基线。亮度按七天小时峰值缩放，今天尚未到达的小时留空，横线代表数据缺失。仅覆盖本机可读取的会话，归档、删除或未记入的事件可能缺失。该表用于观察活跃时段，不能据此推算计费金额或剩余额度。
-- **IP 灯**　每个北京时间自然小时取第一次成功的地区代码，统计当前小时及之前 23 小时。票数相同取最近出现的地区。假如日本 10 次、台湾 8 次、美国 6 次，基准就是日本。相同地区内 IP 地址变化不会报警。记录文件可从右键菜单清空。
+- **IP 灯**　每次成功查询时，在内存里比较本次与上次有效的出口地址。首次查询只建立基线。沿用 IPPure 的 10 分钟采样，可点击「立即刷新」提前检查。两次采样之间短暂切换又恢复、程序退出或检测关闭期间发生的变化可能无法发现。仅在本机记录最后一次检测到变化的时间，目录可写时重启可延续剩余亮灯时间。没有保存地址或地址指纹。
+- **常用地区**　每个北京时间自然小时取第一次成功的地区代码，统计当前小时及之前 23 小时。票数相同取最近出现的地区。假如日本 10 次、台湾 8 次、美国 6 次，基准就是日本。此统计独立于 IP 灯。右键菜单可同时清空 IP 变化时间和地区记录。
 - **本机检测**　即时检测和七天统计独立开关。只开启用量灯时依靠账户读数，可能包含其他设备和延迟入账。关闭网站查询后仍可单独显示七天用量。
 
 ## 主题与补充包
@@ -72,7 +79,7 @@
 
 [浅色预览](docs/images/themes-light.png) · [双额度预览](docs/images/themes-dual.png) · [黄小B与 Moonlab 原图出处](ARTWORK.md)
 
-**原有 10 款动漫立绘已拆为[独立补充包](https://github.com/guyu2166/CodexMeter/releases/download/v2.3.3/CodexMeter-v2.3.3-Anime.zip)。** 退出刻度，将 ZIP 解压到 EXE 所在目录，使 `CodexMeter.Anime/Art.png` 和 `CodexMeter.Anime/Classic.png` 位于程序旁的子目录。重新运行后共 23 款。移走这个目录并重启即可恢复到内置版。缺少或校验不通过时隐藏动漫选项，原来选中的动漫主题回退到经典青绿。
+**原有 10 款动漫立绘已拆为[独立补充包](https://github.com/guyu2166/CodexMeter/releases/download/v2.5.1/CodexMeter-v2.5.1-Anime.zip)。** 退出刻度，将 ZIP 解压到 EXE 所在目录，使 `CodexMeter.Anime/Art.png` 和 `CodexMeter.Anime/Classic.png` 位于程序旁的子目录。重新运行后共 23 款。移走这个目录并重启即可恢复到内置版。缺少或校验不通过时隐藏动漫选项，原来选中的动漫主题回退到经典青绿。
 
 适用于 Windows x64 水平主任务栏。任务栏空间不足或布局无法识别时回退到托盘。不同 Windows 版本和多屏布局的效果可能有差异。要停止使用，可取消登录启动并右键选择「退出刻度」。
 
@@ -90,7 +97,7 @@ Windows x64、.NET Framework 4.x 系统编译器，无第三方 NuGet 包。在�
 下载后在文件所在目录运行以下命令，与发布页的 SHA-256 对照。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\CodexMeter-v2.3.3-win-x64.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\CodexMeter-v2.5.1-win-x64.exe
 ```
 
 源代码使用 [MIT](LICENSE) 许可。角色插画和第三方标识见[素材说明](ARTWORK.md)。刻度是独立项目，与 OpenAI、CodexRadar、AI Reset Alert、IPPure 或各作品权利方没有隶属关系。

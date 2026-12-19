@@ -60,14 +60,11 @@ internal static class HoverCheck {
         foreach(int id in Themes.Order)foreach(bool clear in new[]{true,false}){
             p=new Pref{Transparent=clear,Theme=id,Animated=false,IpLamp=false};
             using(var gray=FaceTest(p)){
-                p.Consuming=true;p.Bright=true;
+                p.Consuming=true;
                 using(var bright=FaceTest(p)){
-                    p.Bright=false;
-                    using(var dim=FaceTest(p)){
-                        int x=gray.Width-8;
-                        Check(gray.GetPixel(x,17).G==(Themes.Light(id,false,clear)?115:152),"gray "+id);
-                        Check(bright.GetPixel(x,17).G==247&&dim.GetPixel(x,17).G==118,"pulse");
-                    }
+                    int x=gray.Width-8;
+                    Check(gray.GetPixel(x,17).G==(Themes.Light(id,false,clear)?115:152),"gray "+id);
+                    Check(bright.GetPixel(x,17).G==247,"active "+id);
                 }
             }
         }

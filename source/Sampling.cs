@@ -78,7 +78,7 @@ internal static class PublicWeb {
         }
         var req=(HttpWebRequest)WebRequest.Create(url);
         req.Method="GET"; req.Credentials=null; req.PreAuthenticate=false; req.AllowAutoRedirect=false;
-        req.CookieContainer=null; req.KeepAlive=false; req.UserAgent="CodexMeter/2.3.3";
+        req.CookieContainer=null; req.KeepAlive=false; req.UserAgent="CodexMeter/2.5.1";
         req.Accept=source==Source.Radar?"text/html":"application/json";
         req.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;
         req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);

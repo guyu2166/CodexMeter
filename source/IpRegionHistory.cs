@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
@@ -16,6 +18,11 @@ internal sealed class IpRegionHistory {
     bool loaded;
     string common;
     int votes;
+    IPAddress previousAddress;
+    DateTime previousAt;
+    DateTime? changedAt;
+    bool changeLoaded;
+    static readonly TimeSpan ChangeWindow=TimeSpan.FromHours(8);
     internal IpRegionHistory():this(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ip-regions.txt")){}
     internal IpRegionHistory(string file){path=file;}
 
@@ -43,10 +50,42 @@ internal sealed class IpRegionHistory {
         Update(nowUtc,null);
         return common==null?"等待地区样本":"常用 "+Name(common)+" · "+votes+"/"+samples.Count;
     }
+    // Every successful sample counts here, independently of the hourly region buckets.
+    // The first sample after a restart or pause only establishes a baseline in memory.
+    internal void ObserveAddress(DateTime nowUtc,string address){
+        if(nowUtc==DateTime.MinValue||String.IsNullOrEmpty(address)||address.Length>45)return;
+        foreach(char c in address)if(c!='.'&&c!=':'&&!Uri.IsHexDigit(c))return;
+        IPAddress ip;
+        if(!IPAddress.TryParse(address,out ip))return;
+        if(ip.AddressFamily==AddressFamily.InterNetwork&&ip.ToString()!=address)return;
+        if(ip.IsIPv4MappedToIPv6)ip=ip.MapToIPv4();
+        if(nowUtc.Kind==DateTimeKind.Local)nowUtc=nowUtc.ToUniversalTime();
+        if(previousAddress!=null&&nowUtc>=previousAt&&!previousAddress.Equals(ip)){
+            changedAt=DateTime.SpecifyKind(nowUtc,DateTimeKind.Utc);
+            changeLoaded=true;
+            Access(Operation.Write,true);
+        }
+        previousAddress=ip;
+        previousAt=nowUtc;
+    }
+    internal void ForgetAddress(){previousAddress=null;previousAt=DateTime.MinValue;}
+    internal bool RecentlyChanged(DateTime nowUtc){
+        if(nowUtc.Kind==DateTimeKind.Local)nowUtc=nowUtc.ToUniversalTime();
+        if(!changeLoaded){changeLoaded=true;Access(Operation.Read,true);}
+        if(nowUtc<previousAt)ForgetAddress();
+        if(!changedAt.HasValue)return false;
+        TimeSpan age=nowUtc-changedAt.Value;
+        if(age>=TimeSpan.Zero&&age<ChangeWindow)return true;
+        Access(Operation.Expire,true);
+        changedAt=null;
+        return false;
+    }
     // Always forget the in-memory samples. Report disk cleanup separately to the caller.
     internal bool Clear(){
         samples.Clear();common=null;votes=0;loaded=true;
-        return Access(Operation.Clear);
+        ForgetAddress();changedAt=null;changeLoaded=true;
+        // Attempt both independently, even if one file is locked.
+        return Access(Operation.Clear)&Access(Operation.Clear,true);
     }
     void Update(DateTime nowUtc,string code){
         if(nowUtc.Kind==DateTimeKind.Local)nowUtc=nowUtc.ToUniversalTime();
@@ -79,7 +118,17 @@ internal sealed class IpRegionHistory {
     // Each remaining line contains only a Beijing hour and an ISO 3166-1 alpha-2 code.
     const string Marker="CodexMeter.IPRegions.1\r\n", Pattern="yyyyMMddHH";
     const int LineBytes=15;
-    enum Operation {Read,Write,Clear}
+    const string ChangeMarker="CodexMeter.IPChange.1\r\n";
+    enum Operation {Read,Write,Clear,Expire}
+    bool DecodeChange(string text,Operation op){
+        DateTime at;
+        if(!text.StartsWith(ChangeMarker,StringComparison.Ordinal)||
+           !DateTime.TryParseExact(text.Substring(ChangeMarker.Length),"o",CultureInfo.InvariantCulture,
+                                   DateTimeStyles.RoundtripKind,out at)||at.Kind!=DateTimeKind.Utc)return false;
+        if(op==Operation.Read)changedAt=at;
+        // Expiration must not remove a more recent change saved by another instance.
+        return op!=Operation.Expire||at==changedAt;
+    }
     static bool Decode(string text,List<Sample> result){
         if(!text.StartsWith(Marker,StringComparison.Ordinal)||(text.Length-Marker.Length)%LineBytes!=0)return false;
         for(int i=Marker.Length;i<text.Length;i+=LineBytes){
@@ -118,13 +167,14 @@ internal sealed class IpRegionHistory {
                                              uint mode,uint flags,IntPtr template);
     [DllImport("kernel32.dll")]static extern bool GetFileInformationByHandle(SafeFileHandle h,out FileInfo info);
     [DllImport("kernel32.dll")]static extern bool SetFileInformationByHandle(SafeFileHandle h,int kind,ref byte data,uint bytes);
-    bool Access(Operation op){
+    bool Access(Operation op,bool change=false){
         try{
             if(!LocalPath(path))return false;
+            string file=change?Path.Combine(Path.GetDirectoryName(path),"ip-change.txt"):path;
             const uint Read=0x80000000,Write=0x40000000,Delete=0x10000,OpenAlways=4,OpenExisting=3,OpenReparsePoint=0x200000;
-            bool save=op==Operation.Write,clear=op==Operation.Clear;
+            bool save=op==Operation.Write,clear=op==Operation.Clear||op==Operation.Expire;
             uint access=Read|(save?Write:clear?Delete:0u);
-            using(var h=CreateFileW(path,access,0,IntPtr.Zero,save?OpenAlways:OpenExisting,OpenReparsePoint,IntPtr.Zero)){
+            using(var h=CreateFileW(file,access,0,IntPtr.Zero,save?OpenAlways:OpenExisting,OpenReparsePoint,IntPtr.Zero)){
                 int error=Marshal.GetLastWin32Error();
                 // Only a confirmed missing file or path counts as an already-clean state.
                 if(h.IsInvalid)return clear&&(error==2||error==3);
@@ -141,8 +191,9 @@ internal sealed class IpRegionHistory {
                             int n=f.Read(bytes,pos,bytes.Length-pos);if(n==0)return false;
                             pos+=n;
                         }
-                        var rows=op==Operation.Read?new List<Sample>():null;
-                        if(!Decode(Encoding.ASCII.GetString(bytes),rows))return false;
+                        var rows=!change&&op==Operation.Read?new List<Sample>():null;
+                        string value=Encoding.ASCII.GetString(bytes);
+                        if(!(change?DecodeChange(value,op):Decode(value,rows)))return false;
                         if(rows!=null){
                             rows.Sort((a,b)=>a.Hour.CompareTo(b.Hour));
                             samples.AddRange(rows);
@@ -152,8 +203,9 @@ internal sealed class IpRegionHistory {
                         byte remove=1;
                         if(!SetFileInformationByHandle(h,4,ref remove,1))return false; // FileDispositionInfo
                     }else if(save){
-                        var text=new StringBuilder(Marker);
-                        foreach(var s in samples)
+                        var text=new StringBuilder(change?ChangeMarker:Marker);
+                        if(change)text.Append(changedAt.Value.ToString("o",CultureInfo.InvariantCulture));
+                        else foreach(var s in samples)
                             text.Append(s.Hour.ToString(Pattern,CultureInfo.InvariantCulture)).Append(' ').Append(s.Code).Append("\r\n");
                         var data=Encoding.ASCII.GetBytes(text.ToString());
                         f.Position=0;f.Write(data,0,data.Length);f.SetLength(data.Length);
@@ -162,7 +214,7 @@ internal sealed class IpRegionHistory {
             }
             if(!clear)return true;
             // Check after the final handle closes. File.Exists also returns false for access errors.
-            try{File.GetAttributes(path);}
+            try{File.GetAttributes(file);}
             catch(FileNotFoundException){return true;}
             catch(DirectoryNotFoundException){return true;}
         }catch(IOException){}catch(UnauthorizedAccessException){}catch(System.Security.SecurityException){}

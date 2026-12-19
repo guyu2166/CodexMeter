@@ -11,9 +11,9 @@ using System.Reflection;
 [assembly: AssemblyTitle("刻度 · Codex 额度监控")]
 [assembly: AssemblyProduct("刻度 · Codex")]
 [assembly: AssemblyDescription("Local taskbar monitor for the installed Codex CLI")]
-[assembly: AssemblyVersion("2.3.3.0")]
-[assembly: AssemblyFileVersion("2.3.3.0")]
-[assembly: AssemblyInformationalVersion("2.3.3")]
+[assembly: AssemblyVersion("2.5.1.0")]
+[assembly: AssemblyFileVersion("2.5.1.0")]
+[assembly: AssemblyInformationalVersion("2.5.1")]
 namespace LocalQuota {
 sealed class Manager : NativeWindow,IDisposable {
  internal const string Tag="LocalCodexMeter.Manager.6F5E1A9A";
@@ -31,7 +31,6 @@ sealed class Manager : NativeWindow,IDisposable {
  readonly Icon[] trayIcons=new Icon[20];
  IpRegionHistory regions;
  DateTime seenIp,checkedHour;
- bool previousIpAlert,previousIpKnown;
  Meter face;
  readonly uint taskbarCreated;
  DateTime layoutAt=DateTime.MinValue,lastTick=DateTime.UtcNow;
@@ -47,22 +46,22 @@ sealed class Manager : NativeWindow,IDisposable {
  string error {get{return account.Error;}}
  int lastCooldown;
  long nextWebTick;
- bool lastValid;
  internal const int SafeStatus=0x8000+120, ResetStatus=0x8000+121;
  void ArmHint(){
    if(!closing&&!showingMenu&&face!=null)hover.Arm(face.Handle);
  }
- void PaintPulse(DateTime now){
-   bool active=pref.Dot&&activity.Active(now), valid=pref.Dot&&activity.Available(now);
-   bool phase=(uptime.ElapsedMilliseconds/500)%2==0;
-   bool bright=active&&phase,ipBright=pref.IpAlert&&phase;
-   bool changedIp=pref.IpAlert!=previousIpAlert||pref.IpKnown!=previousIpKnown;
-   previousIpAlert=pref.IpAlert;previousIpKnown=pref.IpKnown;
-   if(valid!=lastValid||active!=pref.Consuming){lastValid=valid;hover.Update();}
-   if(!changedIp&&pref.Consuming==active&&pref.Bright==bright&&pref.IpBright==ipBright)return;
-   pref.IpBright=ipBright;
-   pref.Consuming=active;pref.Bright=bright;
-   hover.Pulse();
+ // Re-evaluate the deadline even if there is no fresh IP sample or network connection.
+ internal static bool SetIndicators(Appearance options,ActivityMeter usage,IpRegionHistory history,DateTime now){
+   bool active=options.Dot&&usage.Active(now);
+   bool changed=options.ShowIpLamp&&history!=null&&history.RecentlyChanged(now);
+   if(options.Consuming==active&&options.IpAlert==changed)return false;
+   options.Consuming=active;
+   options.IpAlert=changed;
+   return true;
+ }
+ void UpdateLights(DateTime now){
+   if(!SetIndicators(pref,activity,regions,now))return;
+   hover.Update();
    if(fallback!=null&&fallback.Visible)TrayState();
    if(face!=null&&Shell.IsWindowVisible(face.Handle))try{face.Redraw();}catch(InvalidOperationException){Fallback();}
  }
@@ -72,19 +71,21 @@ sealed class Manager : NativeWindow,IDisposable {
  }
  void UpdateRegions(DateTime now){
    if(!pref.ShowIpLamp){
-      regions=null;seenIp=feeds.Ip.At;checkedHour=DateTime.MinValue;
-      pref.IpKnown=pref.IpAlert=false;pref.RegionSummary=null;return;
+      if(regions!=null)regions.ForgetAddress();
+      seenIp=feeds.Ip.At;checkedHour=DateTime.MinValue;
+      pref.IpKnown=false;pref.RegionSummary=null;return;
    }
    if(regions==null)regions=new IpRegionHistory();
    var ip=feeds.Ip;
    var hour=now.Date.AddHours(now.Hour);
    if(ip.At==seenIp&&hour==checkedHour)return;
    string code=ip.Data==null?null:ip.Data.CountryCode;
-   if(ip.At!=seenIp&&ip.At!=DateTime.MinValue&&!String.IsNullOrEmpty(code))
-       regions.Observe(ip.At,code);
+   if(ip.At!=seenIp&&ip.At!=DateTime.MinValue&&ip.Data!=null){
+       regions.ObserveAddress(ip.At,ip.Data.Address);
+       if(!String.IsNullOrEmpty(code))regions.Observe(ip.At,code);
+   }
    checkedHour=hour;seenIp=ip.At;
    pref.IpKnown=!String.IsNullOrEmpty(code);
-   pref.IpAlert=pref.IpKnown&&regions.Alert(now,code);
    pref.RegionSummary=regions.Summary(now);
    hover.Update();
  }
@@ -104,7 +105,7 @@ sealed class Manager : NativeWindow,IDisposable {
    }
    int cool=account.Cooldown(ms);
    if(cool!=lastCooldown){lastCooldown=cool;hover.Update();}
-   PaintPulse(now);
+   UpdateLights(now);
  }
  IntPtr bar,list,notify;
  int buttonRight=-1;
@@ -136,7 +137,7 @@ sealed class Manager : NativeWindow,IDisposable {
  void Tick(){
    if(closing)return;
    var now=DateTime.UtcNow;
-   if((now-lastTick).TotalMinutes>3||now<lastTick.AddSeconds(-10)){account.Wake();layoutAt=DateTime.MinValue;PaintPulse(now);}
+   if((now-lastTick).TotalMinutes>3||now<lastTick.AddSeconds(-10)){account.Wake();layoutAt=DateTime.MinValue;UpdateLights(now);}
    lastTick=now;
    try{Layout(now);}catch{Fallback();}
  }
@@ -175,7 +176,7 @@ sealed class Manager : NativeWindow,IDisposable {
    if(face!=null){var old=face;face=null;old.Dispose();}
  }
  void TrayState(){
-   int dot=!pref.Dot?0:!pref.Consuming?1:pref.Bright?3:2;
+   int dot=!pref.Dot?0:pref.Consuming?3:1;
    int ip=Face.IpState(pref),index=(ip+1)*4+dot;
    Icon wantedIcon=trayIcons[index]??(trayIcons[index]=Face.IconImage(dot,ip));
    if(fallback.Icon!=wantedIcon)fallback.Icon=wantedIcon;
@@ -268,11 +269,11 @@ sealed class Manager : NativeWindow,IDisposable {
  }
  void SetStyle(int id){
    if(!pref.Apply(id))return;
-   if(id==73||id==75){account.ResetUsage();WatchTokens();PaintPulse(DateTime.UtcNow);}
+   if(id==73||id==75){account.ResetUsage();WatchTokens();UpdateLights(DateTime.UtcNow);}
    if(id==78){hover.Close();week.Step(pref,uptime.ElapsedMilliseconds,DateTime.Now);}
    if(id>=70&&id<=76){
       hover.Close();feeds.Tick(pref,uptime.ElapsedMilliseconds);
-      UpdateRegions(DateTime.UtcNow);PaintPulse(DateTime.UtcNow);
+      UpdateRegions(DateTime.UtcNow);UpdateLights(DateTime.UtcNow);
    }
    layoutAt=DateTime.MinValue;Drop();Tick();
    if(!pref.Save())MessageBox.Show("本次显示已更改，但未能保存外观。","Codex 额度");
@@ -290,7 +291,7 @@ sealed class Manager : NativeWindow,IDisposable {
     hover.Close();showingMenu=true;
     IntPtr popup=CreatePopupMenu();int action=0;
     try{
-      AppendMenu(popup,1,UIntPtr.Zero,"刻度 · Codex   2.3.3   |   额度每 5 分钟刷新");
+      AppendMenu(popup,1,UIntPtr.Zero,"刻度 · Codex   2.5.1   |   额度每 5 分钟刷新");
       if(sample!=null){
         foreach(var a in sample.Rows)AppendMenu(popup,1,UIntPtr.Zero,
            (a.Duration==10080?"每周":a.Duration==300?"5 小时":a.Label)+"   "+(a.Due?"等待刷新":"剩余 "+a.Percent)+"   "+(a.Reset.HasValue?a.Reset.Value.ToLocalTime().ToString("MM/dd HH:mm:ss")+"  "+a.ResetLabel(DateTime.UtcNow):"未返回重置时间"));
@@ -308,15 +309,16 @@ sealed class Manager : NativeWindow,IDisposable {
       Item(insight,74,"重置预测与历史   ·   AI 哨兵   /   30 分钟",pref.Reset);
       Item(insight,71,"出口 IP 与风险   ·   IPPure   /   10 分钟",pref.Ip);
       Item(insight,72,"遮挡 IP 和地区",pref.MaskIp);
-      if(pref.Ip)Item(insight,76,"IP 灯   ·   每小时记录一次地区，统计近 24 小时",pref.IpLamp);
+      if(pref.Ip)Item(insight,76,"IP 灯   ·   地址变化后亮 8 小时",pref.IpLamp);
       if(pref.ShowIpLamp){
-          string state=!pref.IpKnown?"灰灯  ·  暂无地区":pref.IpAlert?"橙灯闪烁  ·  出口地区改变":"蓝灯  ·  常用地区";
+          string state=pref.IpAlert?"橙灯  ·  近 8 小时出口 IP 有变化":
+              feeds.Ip.Data==null?"灰灯  ·  等待 IP 数据":"灰灯  ·  近 8 小时未检测到变化";
           AppendMenu(insight,1,UIntPtr.Zero,state+(pref.MaskIp?"":"    "+pref.RegionSummary));
       }
-      Item(insight,77,"清空本机 IP 地区记录",false);
+      Item(insight,77,"清空 IP 变化时间和地区记录",false);
       AppendMenu(insight,0x800,UIntPtr.Zero,null);
       Item(insight,78,"近七天用量   ·   只读本机任务和 Token 计数",pref.Week);
-      Item(insight,73,"用量圆点   ·   每分钟比较账户用量",pref.Dot);
+      Item(insight,73,"用量灯   ·   检测到新增用量时常亮",pref.Dot);
       if(pref.Dot)Item(insight,75,"本机即时检测   ·   只读会话 Token 计数",pref.LocalTokens);
       if(pref.Dot&&pref.LocalTokens&&(local==null||!local.Ready))
          AppendMenu(insight,1,UIntPtr.Zero,"本机检测不可用，仍按分钟比较账户用量");
@@ -342,9 +344,9 @@ sealed class Manager : NativeWindow,IDisposable {
       }
     }else if(action==77){
       var history=regions??new IpRegionHistory();bool cleared=history.Clear();
-      pref.IpKnown=pref.IpAlert=false;pref.RegionSummary=history.Summary(DateTime.UtcNow);
-      seenIp=feeds.Ip.At;PaintPulse(DateTime.UtcNow);hover.Update();
-      if(!cleared)MessageBox.Show("本次运行的地区记录已清空，无法确认本地记录文件已清除。请检查同名文件或目录权限。","刻度 · IP 灯");
+      pref.IpKnown=false;pref.RegionSummary=history.Summary(DateTime.UtcNow);
+      seenIp=feeds.Ip.At;UpdateLights(DateTime.UtcNow);hover.Update();
+      if(!cleared)MessageBox.Show("本次运行的 IP 变化时间和地区记录已清空，无法确认本地记录文件已清除。请检查同名文件或目录权限。","刻度 · IP 灯");
     }else if(action>=10)SetStyle(action);
     if(action==4)RefreshAll();
     if(action==1)RefreshQuota();if(action==2)LoginStart.Toggle();if(action==3)Application.ExitThread();
@@ -356,7 +358,7 @@ sealed class Manager : NativeWindow,IDisposable {
       var pending=data==null?null:data.Pending;
       int state=(pref.Reset?1:0)|(reset.Busy?2:0)|(reset.Failed?4:0)|(data==null?0:8)|
           (pending!=null&&pending.Current(DateTime.UtcNow)?16:0)|(data==null?0:data.History.Length<<5)|
-          (local!=null&&local.Ready?128:0)|(activity.Local(DateTime.UtcNow)?256:0)|(pref.Consuming?512:0)|(pref.Bright?1024:0)|(pref.ShowIpLamp?2048:0)|(pref.IpKnown?4096:0)|(pref.IpAlert?8192:0)|
+          (local!=null&&local.Ready?128:0)|(activity.Local(DateTime.UtcNow)?256:0)|(pref.Consuming?512|1024:0)|(pref.ShowIpLamp?2048:0)|(pref.IpKnown?4096:0)|(pref.IpAlert?8192:0)|
           (pref.Week?16384:0)|(week.Busy?32768:0)|(pref.WeekData!=null?65536:0)|(pref.WeekData!=null&&pref.WeekData.Partial?131072:0);
       if(pref.WeekData!=null){
           foreach(long amount in pref.WeekData.Tokens)if(amount>0){state|=262144;break;}
@@ -383,7 +385,7 @@ sealed class Manager : NativeWindow,IDisposable {
       layoutAt=DateTime.MinValue;Theme();list=IntPtr.Zero;
    }
    if(m.Msg==0x218 && (m.WParam.ToInt32()==18||m.WParam.ToInt32()==7)){
-      account.Wake();PaintPulse(DateTime.UtcNow);hover.Close();
+      account.Wake();UpdateLights(DateTime.UtcNow);hover.Close();
    }
    base.WndProc(ref m);
  }
@@ -448,18 +450,18 @@ internal static class Program {
       int state=(int)value;
       Console.WriteLine("resetEnabled="+((state&1)!=0)+" resetBusy="+((state&2)!=0)+" resetFailed="+((state&4)!=0)+
           " resetReady="+((state&8)!=0)+" forecast="+((state&16)!=0)+" historyCount="+((state>>5)&3));
-      Console.WriteLine("ipLamp="+((state&2048)!=0)+" regionAvailable="+((state&4096)!=0)+" regionAlert="+((state&8192)!=0));
+      Console.WriteLine("ipLamp="+((state&2048)!=0)+" regionAvailable="+((state&4096)!=0)+" ipChanged8h="+((state&8192)!=0));
       Console.WriteLine("weekEnabled="+((state&16384)!=0)+" weekBusy="+((state&32768)!=0)+" weekReady="+((state&65536)!=0)+
           " partial="+((state&131072)!=0)+" hasTokens="+((state&262144)!=0)+" hasTasks="+((state&524288)!=0));
-      Console.WriteLine("localWatch="+((state&128)!=0)+" recentTokens="+((state&256)!=0)+" pulse="+
-          ((state&512)==0?"idle":(state&1024)!=0?"bright":"dim"));
+      Console.WriteLine("localWatch="+((state&128)!=0)+" recentTokens="+((state&256)!=0)+" usageLight="+
+          ((state&512)==0?"dim":"steady"));
    }
    if(meter==IntPtr.Zero)return 3;
    var r=Shell.Box(meter);var tray=Shell.Box(Shell.Descendant(bar,"TrayNotifyWnd"));var b=Shell.Box(bar);
    int last=Shell.LastButton(Shell.Descendant(bar,"MSTaskListWClass"),false),hit=0;
    foreach(int x in new[]{r.L+3,(r.L+r.R)/2,r.R-4})foreach(int y in new[]{r.T+3,(r.T+r.B)/2,r.B-4})
      if(Shell.WindowFromPoint(new Shell.Pt{X=x,Y=y})==meter)hit++;
-   Console.WriteLine("version=2.3.3");
+   Console.WriteLine("version=2.5.1");
    Console.WriteLine("layered="+((Shell.GetWindowLong(meter,-20)&0x80000)!=0));
    Console.WriteLine("parent="+Shell.ClassName(Shell.GetParent(meter))+" points="+hit+"/9");
    if(details){

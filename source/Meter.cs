@@ -37,10 +37,10 @@ static class Face {
     using(var edge=new SolidBrush(Color.FromArgb(160,12,24,31)))g.FillEllipse(edge,x-r-.8f,y-r-.8f,r*2+1.6f,r*2+1.6f);
     using(var ink=new SolidBrush(color))g.FillEllipse(ink,x-r,y-r,r*2,r*2);
  }
- internal static Color IpColor(int state){
-    return state==3?C(255,154,43):state==2?C(131,65,28):state==1?C(71,173,255):C(142,152,164);
- }
- internal static int IpState(Appearance p){return !p.ShowIpLamp?-1:!p.IpKnown?0:p.IpAlert?(p.IpBright?3:2):1;}
+ static Color IdleColor(bool light){return light?C(105,115,128):C(142,152,164);}
+ internal static Color UsageColor(bool active,bool light=false){return active?C(49,247,164):IdleColor(light);}
+ internal static Color IpColor(int state,bool light=false){return state==3?C(255,154,43):IdleColor(light);}
+ internal static int IpState(Appearance p){return !p.ShowIpLamp?-1:p.IpAlert?3:1;}
  public static void Paint(Graphics g,int w,int h,Reading data,string reason,bool light,Appearance pref=null,float phase=-1f){
    if(pref==null)pref=new Appearance{Transparent=false,Mode=1};
    light=Themes.Light(pref.Theme,light,pref.Transparent);
@@ -106,11 +106,8 @@ static class Face {
    g.SmoothingMode=SmoothingMode.AntiAlias;
    if(pref.Dot||pref.ShowIpLamp){
      float x=w-7.6f*k,y=h/2f-cut/2,offset=pref.Dot&&pref.ShowIpLamp?7.25f*k:0f;
-     if(pref.Dot){
-        var c=pref.Consuming?(pref.Bright?C(49,247,164):C(15,118,88)):(light?C(105,115,128):C(142,152,164));
-        Lamp(g,x,y-offset,k,c,pref.Consuming&&pref.Bright);
-     }
-     if(pref.ShowIpLamp)Lamp(g,x,y+offset,k,IpColor(IpState(pref)),pref.IpAlert&&pref.IpBright);
+     if(pref.Dot)Lamp(g,x,y-offset,k,UsageColor(pref.Consuming,light),pref.Consuming);
+     if(pref.ShowIpLamp)Lamp(g,x,y+offset,k,IpColor(IpState(pref),light),pref.IpAlert);
    }
    if(two){
      for(int i=0;i<2;i++){
@@ -149,7 +146,7 @@ static class Face {
        }
        if(dot>0){
           g.FillEllipse(Brushes.Black,17,ip>=0?0:17,15,15);
-          using(var brush=new SolidBrush(dot==1?C(142,152,164):dot==2?C(15,118,88):C(49,247,164)))
+          using(var brush=new SolidBrush(UsageColor(dot==3)))
              g.FillEllipse(brush,19,ip>=0?2:19,11,11);
        }
      }

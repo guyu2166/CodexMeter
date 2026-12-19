@@ -110,7 +110,7 @@ internal static partial class Board {
         if(pref.ShowIpLamp)using(var b=new SolidBrush(Face.IpColor(Face.IpState(pref))))g.FillEllipse(b,25,y+14,8,8);
         Text(g,"IPPure / 出口 IP"+place,24+dx,y+6,150,22,12,Mint,true);
         if(pref.ShowIpLamp&&!mask&&!String.IsNullOrEmpty(pref.RegionSummary))
-            Text(g,pref.RegionSummary,188,y+6,111,22,11,pref.IpAlert?Gold:Muted);
+            Text(g,pref.RegionSummary,188,y+6,111,22,11,Muted);
         Text(g,status,300,y+6,60,22,status.Length>7?10:11,Muted,false,StringAlignment.Far);
         string address=DisplayIP(ip,mask);
         Text(g,address,24,y+26,336,33,address.Length>30?14f:18.5f,Ink,true,StringAlignment.Near,"Consolas");
@@ -160,10 +160,11 @@ internal static partial class Board {
                 Line(g,Rule,240,14,240,29);
                 Text(g,stamp,252,6,124,31,12,stamp.Contains("旧值")?Gold:Muted);
             }
-            if(options.Dot&&active){
-                if(options.Bright)using(var glow=new SolidBrush(Color.FromArgb(68,Mint)))g.FillEllipse(glow,379,14,15,15);
-                using(var b=new SolidBrush(options.Bright?Mint:Color.FromArgb(24,103,85)))g.FillEllipse(b,382,17,9,9);
-                Text(g,"用量增加",397,6,68,31,12,Mint,true);
+            if(options.Dot){
+                var color=Face.UsageColor(active);
+                if(active)using(var glow=new SolidBrush(Color.FromArgb(68,color)))g.FillEllipse(glow,379,14,15,15);
+                using(var b=new SolidBrush(color))g.FillEllipse(b,382,17,9,9);
+                if(active)Text(g,"用量增加",397,6,68,31,12,Mint,true);
             }
             string status=info==null?"":info.Quota;
             Text(g,status,457,6,173,31,status.Length>16?11:12,info!=null&&info.Error?Gold:Ink,false,StringAlignment.Far);
@@ -350,13 +351,6 @@ internal sealed class HoverController : IDisposable {
             }
             if(lastLabels!=labels){lastLabels=labels;panel.Invalidate();}
         }
-    }
-    internal void Pulse(){
-        if(panel==null||!panel.Visible)return;
-        float sx=panel.ClientSize.Width/(float)Board.Width;
-        float sy=panel.ClientSize.Height/(float)Board.Height(pref.Radar,pref.Ip,feeds.Radar.Data,pref.Reset,pref.Week);
-        if(pref.Consuming)panel.Invalidate(Rectangle.Ceiling(new RectangleF(375*sx,10*sy,22*sx,23*sy)));
-        if(pref.IpAlert)panel.Invalidate(Rectangle.Ceiling(new RectangleF(21*sx,panel.ClientSize.Height-67*sy,16*sx,16*sy)));
     }
     internal void Update(){if(panel!=null && panel.Visible)panel.Invalidate();}
     internal void Close(){
