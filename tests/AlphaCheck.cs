@@ -7,7 +7,8 @@ using LocalQuota;
 // Offline only. Render the real taskbar and portrait painters into memory.
 internal static class AlphaCheck {
     const int H = 38;
-    static readonly int[] People = { 1, 2, 3, 4, 5, 12, 13, 14, 15, 16 };
+    static readonly int[] PortraitIds = AnimePack.Installed
+        ? new[] { 21, 22, 1, 2, 3, 4, 5, 12, 13, 14, 15, 16 } : new[] { 21, 22 };
     static readonly bool[] Both = { false, true };
     static string context = "theme list";
     static int faces, backgrounds;
@@ -100,12 +101,12 @@ internal static class AlphaCheck {
         return false;
     }
 
-    static void CheckPeople(Reading sample, int size) {
-        var pictures = new int[People.Length][];
+    static void CheckPortraits(Reading sample, int size) {
+        var pictures = new int[PortraitIds.Length][];
         int pairs = 0, minDelta = size * size;
-        for (int i = 0; i < People.Length; ++i) {
-            context = "portrait " + People[i] + " size=" + size;
-            var a = pictures[i] = PortraitPixels(People[i], size, sample);
+        for (int i = 0; i < PortraitIds.Length; ++i) {
+            context = "portrait " + PortraitIds[i] + " size=" + size;
+            var a = pictures[i] = PortraitPixels(PortraitIds[i], size, sample);
             int visible = 0;
             foreach (int pixel in a) if (((pixel >> 24) & 255) >= 128) ++visible;
             Require(visible >= a.Length / 10, "portrait missing or too small");
@@ -113,7 +114,7 @@ internal static class AlphaCheck {
                 int delta = 0;
                 for (int k = 0; k < a.Length; ++k)
                     if (Different(a[k], pictures[j][k])) ++delta;
-                Require(delta * 20 >= a.Length, "too similar to portrait " + People[j] + ", delta=" + delta);
+                Require(delta * 20 >= a.Length, "too similar to portrait " + PortraitIds[j] + ", delta=" + delta);
                 minDelta = Math.Min(minDelta, delta);
                 ++pairs;
             }
@@ -124,15 +125,15 @@ internal static class AlphaCheck {
 
     [STAThread] static int Main() {
         try {
-            Require(Themes.Names.Length == 17, "expected exactly 17 built-in themes");
+            Require(Themes.Order.Length == (AnimePack.Installed ? 23 : 13), "available theme count");
             var week = new WindowQuota { Duration = 10080, Used = 35, Seconds = 4102444800L };
             var shortWindow = new WindowQuota { Duration = 300, Used = 82, Seconds = 4102441200L };
             var samples = new[] { new Reading(week), new Reading(week, shortWindow) };
-            for (int id = 0; id < 17; ++id) {
+            foreach (int id in Themes.Order) {
                 context = "theme " + id;
                 var p = new Appearance { Animated = false };
                 Require(p.Apply(100 + id) && p.Theme == id, "cannot select theme");
-                Require(p.HasPortrait == (Array.IndexOf(People, id) >= 0), "wrong portrait mapping");
+                Require(p.HasPortrait == (Array.IndexOf(PortraitIds, id) >= 0), "wrong portrait mapping");
                 foreach (bool alpha in Both)
                 foreach (bool light in Both)
                 foreach (Reading sample in samples)
@@ -146,8 +147,8 @@ internal static class AlphaCheck {
                     CheckFace(p, width, light, sample);
                 }
             }
-            CheckPeople(samples[0], H);
-            CheckPeople(samples[0], 248);
+            CheckPortraits(samples[0], H);
+            CheckPortraits(samples[0], 248);
             Console.WriteLine("Alpha checks passed: {0} backdrops, {1} faces, minimum alpha=1 area {2:P2}",
                               backgrounds, faces, leastBlank);
             return 0;

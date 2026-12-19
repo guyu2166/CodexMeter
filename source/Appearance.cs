@@ -8,9 +8,13 @@ using System.Windows.Forms;
 namespace LocalQuota {
 sealed class Appearance {
  public bool Transparent=true,Animated=false,AfterApps=false;
- public bool Radar=true,Ip=true,MaskIp=false,Dot=true;
+ public bool Radar=true,Ip=true,MaskIp=false,Dot=true,Reset=true,LocalTokens=false,IpLamp=true,Week=false;
  // Transient paint state, never encoded in appearance.ini.
- public bool Consuming,Bright;
+ public bool Consuming,Bright,IpKnown,IpAlert,IpBright;
+ public bool ShowIpLamp {get{return Ip&&IpLamp;}}
+ public string RegionSummary;
+ internal UsageWeek WeekData;
+ internal string WeekStatus;
  public bool HasPortrait {get{return Themes.IsPortrait(Theme);}}
  public int Extra {get{return HasPortrait&&Ring?32:0;}}
  public int Theme=0,Mode=3,Stroke=2,ColorCode=-1;
@@ -23,10 +27,11 @@ sealed class Appearance {
  public static readonly int[] Palette={-1,0x59e8c1,0x66baff,0xffb958,0xc5a5ff};
  static string PathName {get{return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"appearance.ini");}}
  public string Encode(){
-    return "Radar="+(Radar?"1":"0")+"\r\nIp="+(Ip?"1":"0")+"\r\nMaskIp="+(MaskIp?"1":"0")+"\r\nDot="+(Dot?"1":"0")+"\r\nAfterApps="+(AfterApps?"1":"0")+"\r\nMotion="+(Animated?"1":"0")+"\r\nTheme="+Theme+"\r\nTransparent="+(Transparent?"1":"0")+"\r\nStyle="+Mode+"\r\nThickness="+Stroke+"\r\nColor="+(ColorCode<0?"auto":ColorCode.ToString("X6"))+"\r\n";
+    return "Week="+(Week?"1":"0")+"\r\nIpLamp="+(IpLamp?"1":"0")+"\r\nLocalTokens="+(LocalTokens?"1":"0")+"\r\nReset="+(Reset?"1":"0")+"\r\nRadar="+(Radar?"1":"0")+"\r\nIp="+(Ip?"1":"0")+"\r\nMaskIp="+(MaskIp?"1":"0")+"\r\nDot="+(Dot?"1":"0")+"\r\nAfterApps="+(AfterApps?"1":"0")+"\r\nMotion="+(Animated?"1":"0")+"\r\nTheme="+Theme+"\r\nTransparent="+(Transparent?"1":"0")+"\r\nStyle="+Mode+"\r\nThickness="+Stroke+"\r\nColor="+(ColorCode<0?"auto":ColorCode.ToString("X6"))+"\r\n";
  }
  public static Appearance Decode(string content){
     var p=new Appearance();
+    bool hasReset=false;
     foreach(string l in content.Split('\n')){
       string[] parts=l.Trim().Split('=');
       if(parts.Length!=2)continue;
@@ -35,19 +40,25 @@ sealed class Appearance {
         if(v.Length==6 && int.TryParse(v,System.Globalization.NumberStyles.HexNumber,null,out n))p.ColorCode=n;
       }else if(int.TryParse(v,out n)){
          if(n==0||n==1){
+           if(key=="Reset"){hasReset=true;p.Reset=n==1;}
            if(key=="Radar")p.Radar=n==1;
            if(key=="Ip")p.Ip=n==1;
            if(key=="MaskIp")p.MaskIp=n==1;
+           if(key=="IpLamp")p.IpLamp=n==1;
+           if(key=="Week")p.Week=n==1;
+           if(key=="LocalTokens")p.LocalTokens=n==1;
            if(key=="Dot")p.Dot=n==1;
          }
          if(key=="AfterApps"&&(n==0||n==1))p.AfterApps=n==1;
          if(key=="Transparent"&&(n==0||n==1))p.Transparent=n==1;
          if(key=="Motion"&&(n==0||n==1))p.Animated=n==1;
-         if(key=="Theme"&&n>=0&&n<Themes.Names.Length)p.Theme=n;
+         if(key=="Theme"&&Themes.Available(n))p.Theme=n;
          if(key=="Style"&&n>=0&&n<=3)p.Mode=n;
          if(key=="Thickness"&&n>=1&&n<=3)p.Stroke=n;
       }
     }
+    // Preserve a previous opt-out of all website requests during upgrade.
+    if(!hasReset&&!p.Radar&&!p.Ip)p.Reset=false;
     return p;
  }
  public static Appearance Load(){
@@ -70,12 +81,16 @@ sealed class Appearance {
  }
  public Color Accent(Color fallback){return ColorCode<0?fallback:Color.FromArgb(ColorCode>>16,(ColorCode>>8)&255,ColorCode&255);}
  public bool Apply(int action) {
-   if(action>=100&&action<100+Themes.Names.Length)Theme=action-100;
+   if(action>=100&&Themes.Available(action-100))Theme=action-100;
    else if(action==60||action==61)AfterApps=action==61;
    else if(action==70)Radar=!Radar;
    else if(action==71)Ip=!Ip;
    else if(action==72)MaskIp=!MaskIp;
    else if(action==73)Dot=!Dot;
+   else if(action==74)Reset=!Reset;
+   else if(action==75)LocalTokens=!LocalTokens;
+   else if(action==76)IpLamp=!IpLamp;
+   else if(action==78)Week=!Week;
    else if(action==11)Animated=!Animated;
    else if(action==10)Transparent=!Transparent;
    else if(action>=20&&action<=23)Mode=action-20;

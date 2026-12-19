@@ -18,7 +18,7 @@ internal sealed class AccountRefresh {
     readonly SamplingGate minute=new SamplingGate(SamplingGate.ActivityInterval);
     readonly ActivityMeter activity;
     Task<CliSample> limits;
-    Task<long?> usage;
+    Task<CliSample> usage;
     DateTime usageStart;
     bool ignoreUsage,ignoreLimits;
     int failures;
@@ -74,14 +74,17 @@ internal sealed class AccountRefresh {
             changed=true;
         }
         if(usage!=null&&usage.IsCompleted){
-            if(enableUsage&&!ignoreUsage)activity.Observe(usageStart,usage.Result);
+            if(enableUsage&&!ignoreUsage){
+                var sample=usage.Result;
+                activity.Observe(usageStart,sample.Tokens,sample.Limits,now);
+            }
             usage=null;changed=true;
         }
         bool quota=!Busy && (manual ? ms>=manualDeadline : ms>=next || now>=expires);
         bool tokens=enableUsage&&!UsageBusy && (!manual||all) && minute.Take(ms,manual&&all);
         if(!quota&&!tokens)return changed;
         TaskCompletionSource<CliSample> q=null;
-        TaskCompletionSource<long?> u=null;
+        TaskCompletionSource<CliSample> u=null;
         if(quota){
             started=ms;expires=DateTime.MaxValue;
             if(manual)manualDeadline=ms+15000;
@@ -89,18 +92,24 @@ internal sealed class AccountRefresh {
         }
         if(tokens){
             ignoreUsage=false;usageStart=now;
-            u=new TaskCompletionSource<long?>();usage=u.Task;
+            u=new TaskCompletionSource<CliSample>();usage=u.Task;
         }
         ThreadPool.QueueUserWorkItem(delegate{
-            CliSample result=null;
+            CliSample result=null,published=null;
             try{
-                result=fetch(quota,tokens,delegate(Reading data,string problem){
-                    if(q!=null)q.TrySetResult(new CliSample{Limits=data,Problem=problem});
+                // A minute-only worker reads both signals with the same CLI. Only q can
+                // update the displayed quota, its five-minute schedule or the refresh button.
+                result=fetch(true,tokens,delegate(Reading data,string problem){
+                    published=new CliSample{Limits=data,Problem=problem};
+                    if(q!=null)q.TrySetResult(published);
                 });
             }catch(Exception e){result=new CliSample{Problem=Cli.Reason(e)};}
             finally{
                 if(q!=null)q.TrySetResult(result??new CliSample{Problem="刷新失败"});
-                if(u!=null)u.TrySetResult(result==null?null:result.Tokens);
+                if(u!=null)u.TrySetResult(new CliSample{
+                    Limits=published!=null?published.Limits:result==null?null:result.Limits,
+                    Tokens=result==null?null:result.Tokens
+                });
             }
         });
         return true;

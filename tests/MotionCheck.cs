@@ -94,11 +94,11 @@ internal static class MotionCheck {
         return count;
     }
     static void Frames() {
-        Require(Themes.Names.Length == 17, "expected 17 built-in themes");
+        Require(Themes.Order.Length == (AnimePack.Installed ? 23 : 13), "available theme count");
         var sample = new Reading(new WindowQuota { Duration = 10080, Used = 35, Seconds = 4102444800L });
         float[] phases = { 0.13f, 0.25f, 0.47f, 0.72f, 0.91f };
         int cases = 0, min = Int32.MaxValue;
-        for (int id = 0; id < 17; ++id)
+        foreach (int id in Themes.Order)
             foreach (bool transparent in new[] { true, false })
                 foreach (bool light in new[] { true, false }) {
                     context = "theme " + id + " transparent=" + transparent + " light=" + light;

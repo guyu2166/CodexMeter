@@ -3,6 +3,9 @@
 /CodexMeter.exe
 /appearance.ini
 /appearance.ini.*
+/ip-regions.txt
+/CodexMeter.Anime/
+/backup/
 /test-results.txt
 *.exe
 *.pdb

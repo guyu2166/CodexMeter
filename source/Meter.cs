@@ -31,8 +31,19 @@ static class Face {
      g.DrawLine(pen,x+.04f*size,y+.12f*size,x+.19f*size,y+.12f*size);
    }
  }
+ static void Lamp(Graphics g,float x,float y,float k,Color color,bool lit){
+    float r=Math.Max(2.6f,(lit?4.05f:3.45f)*k);
+    if(lit)using(var halo=new SolidBrush(Color.FromArgb(80,color)))g.FillEllipse(halo,x-r*1.65f,y-r*1.65f,r*3.3f,r*3.3f);
+    using(var edge=new SolidBrush(Color.FromArgb(160,12,24,31)))g.FillEllipse(edge,x-r-.8f,y-r-.8f,r*2+1.6f,r*2+1.6f);
+    using(var ink=new SolidBrush(color))g.FillEllipse(ink,x-r,y-r,r*2,r*2);
+ }
+ internal static Color IpColor(int state){
+    return state==3?C(255,154,43):state==2?C(131,65,28):state==1?C(71,173,255):C(142,152,164);
+ }
+ internal static int IpState(Appearance p){return !p.ShowIpLamp?-1:!p.IpKnown?0:p.IpAlert?(p.IpBright?3:2):1;}
  public static void Paint(Graphics g,int w,int h,Reading data,string reason,bool light,Appearance pref=null,float phase=-1f){
    if(pref==null)pref=new Appearance{Transparent=false,Mode=1};
+   light=Themes.Light(pref.Theme,light,pref.Transparent);
    g.SmoothingMode=SmoothingMode.AntiAlias;
    g.TextRenderingHint=pref.Transparent?TextRenderingHint.AntiAliasGridFit:TextRenderingHint.ClearTypeGridFit;
    var bg=light?C(239,244,247):C(28,33,39);
@@ -69,7 +80,7 @@ static class Face {
        Motion.Draw(g,pref.Theme,w/k,h/k,phase,Themes.Pop(pref.Theme),normal,pref.Transparent);
      }finally{g.Restore(state);}
    }
-   float left=((pref.Badge?39:9)+pref.Extra)*k,content=w-left-(pref.Dot?15:8)*k;
+   float left=((pref.Badge?39:9)+pref.Extra)*k,content=w-left-(pref.Dot||pref.ShowIpLamp?15:8)*k;
    Color lineColor=pref.Accent(accent);
    if(pref.HasPortrait){
      Portrait.Paint(g,pref.Theme,0,(h-38*k)/2,38*k);
@@ -93,16 +104,13 @@ static class Face {
      }
    }
    g.SmoothingMode=SmoothingMode.AntiAlias;
-   if(pref.Dot){
-     float x=w-7.6f*k,y=h/2f-cut/2, radius=Math.Max(2.6f,3.55f*k);
-     Color dot=pref.Consuming?(pref.Bright?C(49,247,164):C(15,118,88)):(light?C(105,115,128):C(142,152,164));
-     using(var edge=new SolidBrush(Color.FromArgb(155,12,24,31)))
-     using(var ink=new SolidBrush(dot)){
-       if(pref.Consuming&&pref.Bright)using(var halo=new SolidBrush(Color.FromArgb(62,49,247,164)))
-            g.FillEllipse(halo,x-radius*1.75f,y-radius*1.75f,radius*3.5f,radius*3.5f);
-       g.FillEllipse(edge,x-radius-0.8f,y-radius-0.8f,radius*2+1.6f,radius*2+1.6f);
-       g.FillEllipse(ink,x-radius,y-radius,radius*2,radius*2);
+   if(pref.Dot||pref.ShowIpLamp){
+     float x=w-7.6f*k,y=h/2f-cut/2,offset=pref.Dot&&pref.ShowIpLamp?7.25f*k:0f;
+     if(pref.Dot){
+        var c=pref.Consuming?(pref.Bright?C(49,247,164):C(15,118,88)):(light?C(105,115,128):C(142,152,164));
+        Lamp(g,x,y-offset,k,c,pref.Consuming&&pref.Bright);
      }
+     if(pref.ShowIpLamp)Lamp(g,x,y+offset,k,IpColor(IpState(pref)),pref.IpAlert&&pref.IpBright);
    }
    if(two){
      for(int i=0;i<2;i++){
@@ -129,16 +137,20 @@ static class Face {
      }
    }
  }
- public static Icon IconImage(int dot=0) {
+ public static Icon IconImage(int dot=0,int ip=-1) {
    using(var img=new Bitmap(32,32)){
      using(var g=Graphics.FromImage(img)){
        g.SmoothingMode=SmoothingMode.AntiAlias;
        g.Clear(Color.Transparent);g.FillEllipse(Brushes.Black,1,1,30,30);
        Ring(g,16,16,31,C(89,232,193),C(64,78,88),.77);
-       if(dot>0){
+       if(ip>=0){
           g.FillEllipse(Brushes.Black,17,17,15,15);
+          using(var brush=new SolidBrush(IpColor(ip)))g.FillEllipse(brush,19,19,11,11);
+       }
+       if(dot>0){
+          g.FillEllipse(Brushes.Black,17,ip>=0?0:17,15,15);
           using(var brush=new SolidBrush(dot==1?C(142,152,164):dot==2?C(15,118,88):C(49,247,164)))
-             g.FillEllipse(brush,19,19,11,11);
+             g.FillEllipse(brush,19,ip>=0?2:19,11,11);
        }
      }
      var h=img.GetHicon();try{using(var t=Icon.FromHandle(h))return (Icon)t.Clone();}finally{DestroyIcon(h);}

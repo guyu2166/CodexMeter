@@ -35,10 +35,14 @@ internal static class AccountRefreshCheck {
         using(var release=new ManualResetEventSlim()){
             var account=new AccountRefresh(meter,delegate(bool q,bool u,Action<Reading,string> publish){
                 var result=new CliSample();
-                if(q)result.Limits=Interlocked.Increment(ref requests)==1?initial:fresh;
+                if(q){
+                    int n=Interlocked.Increment(ref requests);
+                    result.Limits=n==1?initial:n==2?Read(10):fresh;
+                    publish(result.Limits,null);
+                }
                 if(u){
                     result.Tokens=Interlocked.Increment(ref totals);
-                    if(!q){entered.Set();release.Wait(WaitMs*3);}
+                    if(totals==2){entered.Set();release.Wait(WaitMs*3);}
                 }
                 return result;
             });
@@ -48,15 +52,43 @@ internal static class AccountRefreshCheck {
             try{
                 account.Step(60000,At(60000),true);
                 Check(entered.Wait(WaitMs)&&account.UsageBusy&&!account.Busy,"usage held open");
-                Check(account.Info(60000).Enabled,"manual refresh remains enabled");
+                Check(account.Info(60000).Enabled&&account.Sample==initial,"minute-only quota leaves refresh enabled");
                 Check(account.Step(60001,At(60001),true,true,true),"dispatch while usage busy");
                 Pump(account,60001,true,false);
                 Check(account.Sample==fresh&&account.Successes==2&&account.UsageBusy,"manual quota arrives first");
-                Check(requests==2&&totals==2,"no duplicate usage when held");
+                Check(requests==3&&totals==2,"no duplicate usage when held");
             }finally{release.Set();}
             Pump(account,60002,true);
             Check(account.Sample==fresh&&meter.Active(At(60002)),"late usage cannot overwrite quota");
         }
+    }
+
+    // Reproduces a stale lifetime counter despite an increase in a still-open quota window.
+    static void QuotaGrowth(){
+        var meter=new ActivityMeter();
+        int calls=0;
+        var account=new AccountRefresh(meter,delegate(bool q,bool u,Action<Reading,string> publish){
+            int n=Interlocked.Increment(ref calls);
+            if(!q||!u)throw new InvalidOperationException();
+            var data=Read(n==1?20:n==2?21:22,Base.AddDays(1));
+            if(n==4)throw new TimeoutException();
+            publish(data,null);
+            if(n==3)throw new TimeoutException();
+            return new CliSample{Limits=data,Tokens=42};
+        });
+        Pump(account,0,true);
+        var first=account.Sample;
+        Check(first!=null&&!meter.Active(At(0)),"first usage and quota are a baseline");
+        Pump(account,60000,true);
+        Check(meter.Active(At(60000))&&meter.Comparable,"usage grows even when token total is flat");
+        Pump(account,120000,true);
+        Check(meter.Active(At(120000))&&meter.Comparable,"published growth survives usage timeout");
+        meter.Signal(At(179999));
+        Pump(account,180000,true);
+        Check(!meter.Available(At(180000))&&meter.Local(At(180000))&&meter.Active(At(180000)),
+            "complete account failure cannot cancel a local event");
+        Check(account.Sample==first&&account.Successes==1&&account.Error==null&&calls==4,
+            "activity-only reads do not alter visible quota, retry or status");
     }
 
     // Both reads share a worker. The first callback must win even if the worker fails later.
@@ -201,7 +233,9 @@ internal static class AccountRefreshCheck {
             if(k>0)Check(!account.Step(ms-1,At(ms-1),true),"no early sample "+k);
             Check(account.Step(ms,At(ms),true),"minute boundary "+k);
             Pump(account,ms,true);
-            Check(calls==k+1 && totals==k+1 && quotas==(k==5?2:1),"coincident timers share one fetch "+k);
+            Check(calls==k+1 && totals==k+1 && quotas==k+1,"minute signals share one fetch "+k);
+            Check(account.Successes==(k==5?2:1)&&account.Sample.Rows[0].Used==(k==5?6:1),
+                  "visible quota updates only every five minutes "+k);
         }
         Check(account.Successes==2&&meter.Active(At(300000)),"5-minute quota and one-minute activity");
         account.ResetUsage();
@@ -209,7 +243,7 @@ internal static class AccountRefreshCheck {
         account.Wake();
         Check(account.Step(360001,At(360001),false),"wake forces quota only");
         Pump(account,360001,false);
-        Check(quotas==3&&totals==6,"wake respects disabled dot");
+        Check(quotas==7&&totals==6,"wake respects disabled dot");
         Check(account.Step(360002,At(360002),true),"dot re-enabled");
         Pump(account,360002,true);
         Check(!meter.Comparable&&meter.Available(At(360002)),"fresh baseline after wake");
@@ -265,7 +299,7 @@ internal static class AccountRefreshCheck {
 
     static int Main(){
         try{
-            BlockedUsage();EarlyPublish();Manual();Recovery();Backoff();Expiry();Cadence();
+            BlockedUsage();EarlyPublish();QuotaGrowth();Manual();Recovery();Backoff();Expiry();Cadence();
             WakeDuringQuery();JustExpired();
             Console.WriteLine("Account refresh checks: {0} passed",checks);
             return 0;

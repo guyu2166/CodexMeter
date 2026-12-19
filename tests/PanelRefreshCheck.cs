@@ -21,7 +21,7 @@ internal static class PanelRefreshCheck {
 
     static void Geometry(){
         Rectangle b=Board.RefreshBox;
-        int h=Board.Height(true,true,null);
+        int h=Board.Height(true,true,null,true);
         Size normal=new Size(Board.Width,h);
         Check(b.Width>0&&b.Height>0&&b.Top>=0&&b.Left>Board.Width*3/4&&b.Right<=Board.Width,
               "button in upper right");
@@ -34,9 +34,9 @@ internal static class PanelRefreshCheck {
         Check(!Board.RefreshHit(new Point(1025,55),normal,h),"next page not refresh");
 
         var samples=new[]{null,new RadarData{Rows=new RadarRow[9]},new RadarData{Rows=new RadarRow[12]}};
-        foreach(var table in samples)foreach(bool radar in new[]{true,false})foreach(bool ip in new[]{true,false}){
-            if(!radar&&!ip)continue;
-            h=Board.Height(radar,ip,table);
+        foreach(var table in samples)foreach(bool radar in new[]{true,false})foreach(bool ip in new[]{true,false})foreach(bool reset in new[]{false,true}){
+            if(!radar&&!ip&&!reset)continue;
+            h=Board.Height(radar,ip,table,reset);
             foreach(int dpi in new[]{72,96,120,144,168,192}){
                 var s=new Size(Board.Width*dpi/96,h*dpi/96);
                 Point c=Center(s,h);
@@ -62,15 +62,15 @@ internal static class PanelRefreshCheck {
         Mouse(panel,false,end,button);
     }
 
-    static void Gestures(bool radar,bool ip,int dpi){
+    static void Gestures(bool radar,bool ip,int dpi,bool reset=true){
         int calls=0;
-        var settings=new Pref{Radar=radar,Ip=ip};
+        var settings=new Pref{Radar=radar,Ip=ip,Reset=reset};
         var feeds=new MonitorFeeds(
             delegate{throw new InvalidOperationException("Unexpected radar request");},
             delegate{throw new InvalidOperationException("Unexpected IP request");});
         var state=new RefreshInfo{Quota="模拟额度",Busy=false,Cooldown=0};
         using(var panel=new HoverPanel(settings,feeds,new ActivityMeter(),delegate{calls++;},delegate{return state;})){
-            int h=Board.Height(radar,ip,null);
+            int h=Board.Height(radar,ip,null,reset);
             panel.ClientSize=new Size(Board.Width*dpi/96,h*dpi/96);
             Point button=Center(panel.ClientSize,h),other=new Point(panel.ClientSize.Width/2,button.Y);
             Mouse(panel,false,button,MouseButtons.Left);
@@ -114,6 +114,8 @@ internal static class PanelRefreshCheck {
                 Gestures(true,true,dpi);
                 Gestures(false,true,dpi);
                 Gestures(true,false,dpi);
+                Gestures(false,false,dpi);
+                Gestures(true,true,dpi,false);
             }
             Console.WriteLine("Panel refresh checks: {0} passed",checks);
             return 0;

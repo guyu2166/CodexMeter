@@ -22,6 +22,10 @@ namespace LocalQuota {
  }}
  public DateTime? Reset { get {return Seconds.HasValue?new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(Seconds.Value):(DateTime?)null;} }
  public bool Due {get{return Reset.HasValue && Reset.Value<=DateTime.UtcNow;}}
+ // A displayable percentage is not enough to identify a usage window across two reads.
+ internal bool OpenAt(DateTime utc){
+    return Valid && Duration>0 && Seconds.HasValue && Reset.Value>utc;
+ }
  internal string Remaining(DateTime utcNow){
     DateTime? reset=Reset;
     if(!reset.HasValue||reset.Value<=utcNow)return "";
@@ -200,7 +204,7 @@ static class Cli {
         drain.ContinueWith(t=>{GC.KeepAlive(t.Exception);},System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
         p.StandardInput.AutoFlush=true;
         if(p.StandardInput.Encoding.GetPreamble().Length!=0)p.StandardInput.WriteLine();
-        p.StandardInput.WriteLine(@"{""id"":1,""method"":""initialize"",""params"":{""clientInfo"":{""name"":""local_codex_meter"",""title"":""Codex Meter"",""version"":""2.3.1""}}}");
+        p.StandardInput.WriteLine(@"{""id"":1,""method"":""initialize"",""params"":{""clientInfo"":{""name"":""local_codex_meter"",""title"":""Codex Meter"",""version"":""2.3.2""}}}");
         if(Receive(lines,1,sw).Error!=null)throw new IOException();
         p.StandardInput.WriteLine(@"{""method"":""initialized"",""params"":{}}");
         if(limits)try{

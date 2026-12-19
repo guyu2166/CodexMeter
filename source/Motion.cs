@@ -52,7 +52,7 @@ internal static class Motion {
 
     internal static void Draw(Graphics g, int theme, float w, float h, float phase,
                               Color a, Color b, bool transparent) {
-        if (g == null || w < 1 || h < 1 || theme < 0 || theme > 16 ||
+        if (g == null || w < 1 || h < 1 || theme < 0 || theme >= Themes.Names.Length ||
             float.IsNaN(phase) || float.IsInfinity(phase)) return;
         var state = g.Save();
         try {
@@ -335,6 +335,65 @@ internal static class Motion {
                                 Dot(g, brush, Alpha(white, 119 * f), x + .61f * r * dx, y + .61f * r * dy, .77f);
                             }
                             Dot(g, brush, Alpha(center, 229 * f), x, y, 1.07f);
+                        }
+                        break;
+                    }
+                    case 17:
+                    case 18: { // A pair of narrow coloured reflections along the two rims.
+                        bool dawn = theme == 17;
+                        Color first = Tint(dawn ? 0xf54a70 : 0x72ecff, a);
+                        Color second = Tint(dawn ? 0x119d8f : 0xa08aff, b);
+                        for (int i = 0; i < 3; i++) {
+                            float p = Cycle(t + i / 3f);
+                            float x = -31 + (width + 62) * p;
+                            float y = 1.7f + .48f * Wave(2 * p);
+                            Color c = i == 1 ? second : first;
+                            if (i == 1) { x = width - x; y = 38 - y; }
+                            for (int n = 0; n < 4; n++) {
+                                float span = 29 - 7 * n;
+                                pen.Width = 2.6f - .5f * n;
+                                pen.Color = Alpha(c, opacity * (21 + n * 22));
+                                g.DrawBezier(pen, x - span, y, x - span * .4f, y - 1.6f,
+                                             x + span * .4f, y + 1.6f, x + span, y);
+                            }
+                            Glint(g, brush, Alpha(c, 213 * opacity), x, y, 2.35f);
+                        }
+                        break;
+                    }
+                    case 19:
+                    case 20: { // Small indicator clusters light in sequence at opposing corners.
+                        bool porcelain = theme == 19;
+                        Color led = Tint(porcelain ? 0xde2440 : 0xff702c, a);
+                        Color peak = Tint(porcelain ? 0xff6848 : 0xffd161, b);
+                        for (int i = 0; i < 12; i++) {
+                            float p = Fade(2 * t - i * .067f);
+                            float q = Fade(2 * t + i * .067f + .25f);
+                            float x = 6 + 4 * i;
+                            Dot(g, brush, Alpha(p > .93f ? peak : led, opacity * (29 + 207 * p * p)),
+                                x, 2.25f, .65f + .66f * p);
+                            Dot(g, brush, Alpha(q > .93f ? peak : led, opacity * (29 + 207 * q * q)),
+                                width - x, 2.25f, .65f + .66f * q);
+                        }
+                        break;
+                    }
+                    case 21:
+                    case 22: { // Shimmer on the border only. The portrait area stays still.
+                        bool peach = theme == 21;
+                        Color sugar = Tint(peach ? 0xf06275 : 0xe88f1a, a);
+                        Color cream = Tint(peach ? 0xffbca3 : 0xffc32f, b);
+                        for (int i = 0; i < 9; ++i) {
+                            float p = t + i * .382f;
+                            float glow = Fade(p * 2);
+                            float x = 43 + (width - 54) * i / 8f + 3 * Wave(p);
+                            float y = (i % 3 == 1 ? 35.7f : 2.1f) + .35f * Wave(p + .25f);
+                            float alpha = opacity * (40 + 185 * glow);
+                            if (i % 2 == 0) {
+                                Spark(g, pen, brush, sugar, x, y, 1.25f + 1.35f * glow, alpha,
+                                      (peach ? 0 : .125f) + .05f * Wave(p));
+                            } else {
+                                Dot(g, brush, Alpha(cream, alpha), x, y, .62f + .88f * glow);
+                                Dot(g, brush, Alpha(sugar, .73f * alpha), x + 4, y, .75f);
+                            }
                         }
                         break;
                     }

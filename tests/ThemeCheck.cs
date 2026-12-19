@@ -19,17 +19,40 @@ internal static class ThemeCheck {
         var legacy = Appearance.Decode("Transparent=1\r\nStyle=1\r\nThickness=2\r\nColor=auto\r\n");
         Require(legacy.Theme == 0 && legacy.Mode == 1 && legacy.Transparent &&
                 legacy.Stroke == 2 && legacy.ColorCode == -1, "legacy settings");
-        foreach (string bad in new [] { "-1", "17", "999", "999999999999", "abc", "" }) {
+        Require(Themes.Names.Length == 23, "stable theme IDs");
+        Require(Themes.Order.Length == (AnimePack.Installed ? 23 : 13), "available theme count");
+        Require(new HashSet<int>(Themes.Order).Count == Themes.Order.Length, "unique theme entries");
+        Require(!Themes.Available(-1) && !Themes.Available(23), "invalid ID range");
+        foreach (string bad in new [] { "-1", "23", "999", "999999999999", "abc", "" }) {
             var p = Appearance.Decode("Theme=" + bad + "\nStyle=2\nThickness=3\n");
             Require(p.Theme == 0 && p.Mode == 2 && p.Stroke == 3, "invalid theme " + bad);
         }
-        foreach (int action in new [] { 99, 117, 999, Int32.MaxValue, -1 }) {
+        foreach (int action in new [] { 99, 123, 999, Int32.MaxValue, -1 }) {
             var p = Appearance.Decode(legacy.Encode());
             string old = p.Encode();
             Require(!p.Apply(action) && old == p.Encode(), "invalid action " + action);
         }
-        for (int id = 0; id < 17; ++id) {
+        for (int id = 0; id < Themes.Names.Length; ++id) {
             context = "settings " + id;
+            bool optional = (id >= 1 && id <= 5) || (id >= 12 && id <= 16);
+            bool available = !optional || AnimePack.Installed;
+            Require(Themes.IsAnime(id) == optional && Themes.Available(id) == available, "pack membership");
+            Require((Array.IndexOf(Themes.Order, id) >= 0) == available, "theme list membership");
+            var migrated = Appearance.Decode("Theme=" + id + "\nMotion=1\nAfterApps=1\nStyle=2\nTransparent=0\n");
+            Require(migrated.Theme == (available ? id : 0) && migrated.Animated && migrated.AfterApps &&
+                    migrated.Mode == 2 && !migrated.Transparent, "retain settings and fall back only for missing art");
+            if (!available) {
+                Require(Appearance.Decode(migrated.Encode()).Theme == 0, "unavailable ID restored after save");
+                var current = new Appearance { Theme = 21 };
+                string original = current.Encode();
+                Require(!current.Apply(100 + id) && current.Encode() == original, "unavailable command accepted");
+                continue;
+            }
+            foreach (bool light in new[] { false, true }) {
+                Require(Themes.Light(id,light,true) == light, "transparent foreground follows taskbar");
+                Require(Themes.Light(id,light,false) == (id < 17 ? light : id != 18 && id != 20),
+                        "opaque foreground matches palette");
+            }
             var p = Appearance.Decode("Transparent=0\nStyle=2\nThickness=3\nColor=66BAFF\n");
             Require(p.Apply(100 + id) && p.Theme == id, "select");
             Require(p.Mode == 2 && p.Stroke == 3 && !p.Transparent, "preserve layout");
@@ -50,7 +73,7 @@ internal static class ThemeCheck {
     // Compare real pixels, not metadata or a label inside the theme definition.
     static int[] Render(Appearance p, bool light, Reading reading, string error, out int width) {
         bool two = reading != null && reading.Rows.Length == 2;
-        width = (two ? 268 : 190) - (p.Theme == 0 && !p.Ring ? 30 : 0) + (((p.Theme>=1 && p.Theme<=5) || (p.Theme>=12 && p.Theme<=16)) && p.Ring ? 32 : 0);
+        width = (two ? 268 : 190) - (p.Theme == 0 && !p.Ring ? 30 : 0) + (Themes.IsPortrait(p.Theme) && p.Ring ? 32 : 0);
         const int height = 38;
         using (var image = new Bitmap(width, height, PixelFormat.Format32bppPArgb)) {
             using (var g = Graphics.FromImage(image))
@@ -104,7 +127,7 @@ internal static class ThemeCheck {
         foreach (bool light in new [] { false, true })
         for (int mode = 0; mode <= 3; ++mode) {
             var signatures = new HashSet<string>();
-            for (int id = 0; id < 17; ++id) {
+            foreach (int id in Themes.Order) {
                 context = String.Format(CultureInfo.InvariantCulture,
                     "theme={0} transparent={1} light={2} style={3}", id, transparent, light, mode);
                 var p = new Appearance { Theme = id, Transparent = transparent, Mode = mode };

@@ -21,7 +21,7 @@ internal static class HoverCheck {
         return new RadarData{Rows=rows};
     }
     static Bitmap Draw(Pref p,RadarData data,IpData ip,float scale){
-        var bmp=new Bitmap((int)(Board.Width*scale),(int)(Board.Height(p.Radar,p.Ip,data)*scale),PixelFormat.Format32bppPArgb);
+        var bmp=new Bitmap((int)(Board.Width*scale),(int)(Board.Height(p.Radar,p.Ip,data,p.Reset)*scale),PixelFormat.Format32bppPArgb);
         using(var g=Graphics.FromImage(bmp))
             Board.Draw(g,bmp.Size,p,data,"演示数据",ip,"示例地址", "用量增加",true,0,new RefreshInfo{Quota="额度已更新  11:33:08"});
         return bmp;
@@ -35,13 +35,15 @@ internal static class HoverCheck {
         var ip=new IpData{Address="192.0.2.18",Risk=14};
         var demo=Demo();
         var p=new Pref();
-        Check(p.Radar&&p.Ip&&p.Dot&&!p.MaskIp,"defaults");
+        Check(p.Radar&&p.Ip&&p.Dot&&p.Reset&&!p.MaskIp,"defaults");
         var old=Pref.Decode("Transparent=1\nAfterApps=1\nMotion=1\nTheme=4\n");
-        Check(old.AfterApps&&old.Transparent&&old.Animated&&old.Theme==4&&old.Dot&&old.Radar&&old.Ip,"upgrade");
-        foreach(int action in new[]{70,71,72,73})Check(old.Apply(action),"action");
+        Check(old.AfterApps&&old.Transparent&&old.Animated&&old.Theme==(AnimePack.Installed?4:0)&&
+            old.Dot&&old.Radar&&old.Ip&&old.Reset,"upgrade");
+        foreach(int action in new[]{70,71,72,73,74})Check(old.Apply(action),"action");
         var restored=Pref.Decode(old.Encode());
-        Check(!restored.Radar&&!restored.Ip&&!restored.Dot&&restored.MaskIp,"switch persistence");
-        Check(!old.Encode().Contains(ip.Address)&&!old.Encode().Contains("Token"),"no private values");
+        Check(!restored.Radar&&!restored.Ip&&!restored.Dot&&!restored.Reset&&restored.MaskIp&&
+            restored.Theme==old.Theme,"switch persistence");
+        Check(!old.Encode().Contains(ip.Address)&&!old.Encode().Replace("LocalTokens=0","").Contains("Token"),"no private values");
         Check(!Board.DisplayIP(ip,true).Contains("192")&&Board.DisplayIP(ip,false)==ip.Address,"IP privacy");
         Check(Board.Pages(demo)==1&&Board.Pages(new RadarData{Rows=new RadarRow[64]})==7,"pages");
         foreach(var area in new[]{new Rectangle(-1920,0,1920,1032),new Rectangle(0,-1080,1920,1030),
@@ -49,21 +51,21 @@ internal static class HoverCheck {
             foreach(int dpi in new[]{96,120,144,192}){
                 foreach(int x in new[]{area.Left,area.Right-200}){
                     foreach(int y in new[]{area.Top-38,area.Bottom}){
-                        var pos=Board.Place(area,new Rectangle(x,y,200,38),Board.Height(true,true,demo),dpi);
+                        var pos=Board.Place(area,new Rectangle(x,y,200,38),Board.Height(true,true,demo,true),dpi);
                         Check(area.Contains(pos)&&pos.Height>0&&pos.Width>0,"containment");
                     }
                 }
             }
         }
-        foreach(int id in new[]{0,1,6,8,10,14,16})foreach(bool clear in new[]{true,false}){
-            p=new Pref{Transparent=clear,Theme=id,Animated=false};
+        foreach(int id in Themes.Order)foreach(bool clear in new[]{true,false}){
+            p=new Pref{Transparent=clear,Theme=id,Animated=false,IpLamp=false};
             using(var gray=FaceTest(p)){
                 p.Consuming=true;p.Bright=true;
                 using(var bright=FaceTest(p)){
                     p.Bright=false;
                     using(var dim=FaceTest(p)){
                         int x=gray.Width-8;
-                        Check(gray.GetPixel(x,17).G==152,"gray");
+                        Check(gray.GetPixel(x,17).G==(Themes.Light(id,false,clear)?115:152),"gray "+id);
                         Check(bright.GetPixel(x,17).G==247&&dim.GetPixel(x,17).G==118,"pulse");
                     }
                 }
@@ -84,7 +86,7 @@ internal static class HoverCheck {
             Console.WriteLine("Radar rows={0}, cells={1}",demo.Rows.Length,count);
             using(var b=Draw(new Pref(),demo,ip,1f)) b.Save("work/board-sample.png",ImageFormat.Png);
             using(var b=Draw(new Pref(),demo,ip,1.25f)) b.Save("work/board-125.png",ImageFormat.Png);
-            using(var b=Draw(new Pref{Radar=false},null,ip,1f))b.Save("work/ip-only.png",ImageFormat.Png);
+            using(var b=Draw(new Pref{Radar=false,Reset=false},null,ip,1f))b.Save("work/ip-only.png",ImageFormat.Png);
         }
         Console.WriteLine("Hover checks: {0} passed",checks);
     }

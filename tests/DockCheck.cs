@@ -74,7 +74,7 @@ internal static class DockCheck {
         try {
             var pref=LocalQuota.Appearance.Decode("Theme=15\nStyle=1\nMotion=1\nTransparent=1\n");
             if(pref.AfterApps||!pref.Apply(61)||!LocalQuota.Appearance.Decode(pref.Encode()).AfterApps||
-               !pref.Apply(60)||pref.AfterApps||pref.Theme!=15||pref.Mode!=1||!pref.Animated||!pref.Transparent)
+               !pref.Apply(60)||pref.AfterApps||pref.Theme!=(LocalQuota.AnimePack.Installed?15:0)||pref.Mode!=1||!pref.Animated||!pref.Transparent)
                throw new InvalidOperationException("Position setting did not migrate or persist");
             ButtonChanges();
             VirtualDesktop();

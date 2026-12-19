@@ -9,9 +9,10 @@ using System.Xml;
 
 namespace LocalQuota {
 // https://ippure.com/MyIP-Info-API and https://ippure.com/faq
-// Retain only the address and IPPure's own score. Never retain the raw reply.
+// Keep only the address, an optional ISO country/region code and IPPure's own score.
 internal sealed class IpData {
     public string Address;
+    public string CountryCode;
     public bool IsIPv6;
     public double? Risk;
     // Local inverse scale for display. Label as a conversion, never a probability.
@@ -20,6 +21,25 @@ internal sealed class IpData {
     [DataContract] sealed class Response {
         [DataMember(Name="ip")] public string Ip;
         [DataMember(Name="fraudScore")] public string Score;
+        [DataMember(Name="countryCode")] public object Region;
+    }
+
+    // ISO 3166-1 alpha-2. Ignore provider placeholders (e.g. XX, ZZ) and malformed tags.
+    const string Regions=" "+
+        "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ "+
+        "BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM "+
+        "DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS "+
+        "GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN "+
+        "KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ "+
+        "MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM "+
+        "PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV "+
+        "SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI "+
+        "VN VU WF WS YE YT ZA ZM ZW ";
+    internal static string RegionCode(string raw) {
+        if (raw==null || raw.Length!=2) return null;
+        foreach(char c in raw) if (!(c>='A'&&c<='Z') && !(c>='a'&&c<='z')) return null;
+        string code=raw.ToUpperInvariant();
+        return Regions.IndexOf(" "+code+" ",StringComparison.Ordinal)>=0 ? code : null;
     }
 
     // A deserializer exception can contain fragments of the response, including the IP.
@@ -72,7 +92,7 @@ internal sealed class IpData {
         string normalized = addr.ToString();
         if (!v6 && ip != normalized) throw InvalidReply();
 
-        var result = new IpData { Address=normalized, IsIPv6=v6 };
+        var result = new IpData { Address=normalized, IsIPv6=v6, CountryCode=RegionCode(reply.Region as string) };
         // IPPure explicitly does not score IPv6. Missing scores must never become zero.
         double value;
         if (!v6 && Double.TryParse(reply.Score, NumberStyles.Float, CultureInfo.InvariantCulture, out value)

@@ -64,6 +64,75 @@ internal static class ActivityCheck {
         Sample(m, Start.AddSeconds(195), 51, true, name + " second valid reading");
     }
 
+    static WindowQuota Window(double used, int? duration=300, int? resetMinutes=60) {
+        var epoch=new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc);
+        return new WindowQuota{Used=used, Duration=duration,
+            Seconds=resetMinutes.HasValue?(long?)(Start.AddMinutes(resetMinutes.Value)-epoch).TotalSeconds:null};
+    }
+
+    static void Windows() {
+        var m=new ActivityMeter();
+        m.Observe(Start,10,new Reading(Window(12),Window(30,10080,1500)));
+        Check(!m.Active(Start)&&!m.Comparable,"first dual signal is a baseline");
+        var t=Start.AddMinutes(1);
+        m.Observe(t,10,new Reading(Window(30,10080,1500),Window(12.01)));
+        Check(m.Active(t)&&m.Comparable,"fractional quota increase, unchanged total, reversed rows");
+        t=t.AddMinutes(1);
+        m.Observe(t,11,new Reading(Window(12.01),Window(30,10080,1500)));
+        Check(m.Active(t),"flat quota cannot hide token rise");
+        t=t.AddMinutes(1);
+        m.Observe(t,null,new Reading(Window(31,10080,1500)));
+        Check(m.Active(t)&&m.Available(t),"weekly growth without token reply");
+        t=t.AddMinutes(1);
+        m.Observe(t,null,new Reading(Window(31,10080,1500)));
+        Check(!m.Active(t)&&m.Comparable,"flat weekly quota stops blinking");
+        t=t.AddMinutes(1);
+        m.Observe(t,99,new Reading(Window(33,10080,1600)));
+        Check(!m.Active(t)&&!m.Comparable,"different reset and missing prior total");
+        t=t.AddMinutes(1);
+        m.Observe(t,100,new Reading(Window(34,10080,1600)));
+        Check(m.Active(t),"simultaneous growth");
+        m.Reset();
+        Check(!m.Available(t)&&!m.Active(t),"clear both sources");
+
+        foreach(var pair in new[]{
+            new[]{Window(1),Window(2,10080)},
+            new[]{Window(1),Window(2,300,120)},
+            new[]{Window(1,null),Window(2,null)},
+            new[]{Window(1,0),Window(2,0)},
+            new[]{Window(1,300,null),Window(2,300,null)},
+            new[]{Window(1,300,1),Window(2,300,1)},
+            new[]{Window(1),Window(101)},
+            new[]{Window(1),Window(double.NaN)},
+            new[]{Window(2),Window(1)}
+        }){
+            m.Reset();
+            m.Observe(Start,null,new Reading(pair[0]));
+            m.Observe(Start.AddMinutes(1),null,new Reading(pair[1]));
+            Check(!m.Active(Start.AddMinutes(1))&&!m.Comparable,"invalid or mismatched windows");
+        }
+        m.Reset();
+        m.Observe(Start,null,new Reading(Window(1),Window(2)));
+        m.Observe(Start.AddMinutes(1),null,new Reading(Window(2)));
+        Check(!m.Active(Start.AddMinutes(1)),"ambiguous duplicate cannot create a rise");
+        m.Observe(Start.AddSeconds(151),null,new Reading(Window(3)));
+        Check(!m.Active(Start.AddSeconds(151)),"long gap invalidates quota baseline");
+        m.Reset();
+        m.Observe(Start,null,new Reading(Window(1,300,2)));
+        m.Observe(Start.AddMinutes(1),null,new Reading(Window(2,300,2)));
+        Check(m.Active(Start.AddSeconds(119))&&!m.Active(Start.AddSeconds(120)),
+              "quota-only activity stops at reset");
+        m.Reset();
+        m.Observe(Start,null,new Reading(Window(1,300,1)));
+        m.Observe(Start.AddSeconds(59),null,new Reading(Window(2,300,1)),Start.AddSeconds(60));
+        Check(!m.Active(Start.AddSeconds(60))&&!m.Available(Start.AddSeconds(60)),
+              "quota expired while awaiting usage reply");
+        m.Signal(Start.AddSeconds(61));
+        m.Observe(Start.AddSeconds(62),null,null);
+        Check(m.Active(Start.AddSeconds(120))&&!m.Active(Start.AddSeconds(121)),
+              "account failure leaves independent local event intact");
+    }
+
     static long? Total(string response) {
         var reply = Cli.Parse(response);
         if (reply == null || reply.Error != null || reply.Result == null || reply.Result.Summary == null)
@@ -106,6 +175,7 @@ internal static class ActivityCheck {
         try {
             Usage();
             Timing();
+            Windows();
             Missing(null, "null");
             Missing(-1, "negative");
             Missing(long.MinValue, "minimum Int64");

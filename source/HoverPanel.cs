@@ -9,12 +9,12 @@ using System.Runtime.InteropServices;
 
 namespace LocalQuota {
 // All content is custom-drawn. No browser, links, remote graphics or scripts.
-internal static class Board {
+internal static partial class Board {
     internal const int Width=1080, PageSize=10, Step=49, Left=163, Cell=128;
     internal static int Pages(RadarData data){return data==null?1:Math.Max(1,(data.Rows.Length+PageSize-1)/PageSize);}
     static int RowTop(RadarData data){return Pages(data)>1?96:76;}
-    internal static int Height(bool radar,bool ip,RadarData data){
-        return (radar?RowTop(data)+(data==null?2:Math.Min(PageSize,data.Rows.Length))*Step:50)+(ip?96:17);
+    internal static int Height(bool radar,bool ip,RadarData data,bool reset,bool week=false){
+        return (radar?RowTop(data)+(data==null?2:Math.Min(PageSize,data.Rows.Length))*Step:50)+(ip?96:17)+(reset?ResetHeight:0)+(week?UsageHeight:0);
     }
     internal static readonly Rectangle RefreshBox=new Rectangle(943,9,116,32);
     internal static bool RefreshHit(Point point,Size size,int designHeight){
@@ -84,11 +84,17 @@ internal static class Board {
         if(!mask)return ip.Address;
         return ip.IsIPv6?"IPv6  ·  已隐藏":"•••.•••.•••.•••";
     }
-    static void Network(Graphics g,int y,IpData ip,string status,bool mask){
+    static void Network(Graphics g,int y,IpData ip,string status,Appearance pref){
+        bool mask=pref.MaskIp;
         Fill(g,Color.FromArgb(23,37,51),20,y,1040,78,9);
         Line(g,Rule,489,y+15,489,y+63); Line(g,Rule,720,y+15,720,y+63);
-        Text(g,"IPPure   /   出口 IP",37,y+10,190,22,13,Mint,true);
-        Text(g,status,238,y+10,230,22,12,Muted,false,StringAlignment.Far);
+        string place=mask||ip==null||String.IsNullOrEmpty(ip.CountryCode)?"":"  ·  "+IpRegionHistory.Name(ip.CountryCode);
+        int dx=pref.ShowIpLamp?17:0;
+        if(pref.ShowIpLamp)using(var b=new SolidBrush(Face.IpColor(Face.IpState(pref))))g.FillEllipse(b,37,y+17,9,9);
+        Text(g,"IPPure  /  出口 IP"+place,37+dx,y+10,195,22,13,Mint,true);
+        if(pref.ShowIpLamp&&!mask&&!String.IsNullOrEmpty(pref.RegionSummary))
+            Text(g,pref.RegionSummary,245,y+10,135,22,12,pref.IpAlert?Gold:Muted);
+        Text(g,status,360,y+10,108,22,12,Muted,false,StringAlignment.Far);
         string address=DisplayIP(ip,mask);
         Text(g,address,37,y+30,440,37,address.Length>30?16.5f:21,Ink,true,StringAlignment.Near,"Consolas");
         Text(g,"风险分",513,y+10,186,22,13,Muted);
@@ -116,9 +122,13 @@ internal static class Board {
         string word=enabled?"立即刷新":info.Busy?"刷新中":info.Cooldown+" 秒";
         Text(g,word,box.X+32,box.Y,box.Width-40,box.Height,14,fg,true,StringAlignment.Center);
     }
+    internal static int UsageY(int height,Appearance p){
+        return height-(p.Ip?91:12)-(p.Reset?ResetHeight:0)-UsageHeight;
+    }
     internal static void Draw(Graphics g,Size size,Appearance options,RadarData data,string stamp,IpData ip,string ipStamp,
-                              string activity,bool active,int page,RefreshInfo info=null,bool over=false,bool down=false){
-        int h=Height(options.Radar,options.Ip,data);
+                              string activity,bool active,int page,RefreshInfo info=null,bool over=false,bool down=false,
+                              ResetData reset=null,string resetStatus="",DateTime? nowUtc=null,Point? cell=null){
+        int h=Height(options.Radar,options.Ip,data,options.Reset,options.Week);
         var old=g.Save();
         try{
             g.Clear(Base);
@@ -128,14 +138,15 @@ internal static class Board {
             using(var outline=Themes.Frame(1,1,Width-2,h-2,13))g.DrawPath(border,outline);
             int top=RowTop(data);
             for(int i=0;i<4;i++)Fill(g,i==3?Mint:Color.FromArgb(80+45*i,Mint),21+i*6,30-i*5,4,7+i*5,2);
-            Text(g,options.Radar?"CodexRadar   模型测评":"刻度   网络概览",57,7,225,35,20,Ink,true);
+            Text(g,options.Radar?"CodexRadar   模型测评":options.Week?"刻度   用量概览":"刻度   网络概览",57,7,225,35,20,Ink,true);
             if(options.Radar){
                 string when=data!=null&&data.AsOfUtc.HasValue?data.AsOfUtc.Value.ToLocalTime().ToString("MM/dd HH:mm")+"    ·    ":"";
                 Line(g,Rule,293,16,293,34);
                 Text(g,when+stamp,310,9,270,32,12.5f,Muted);
             }
             if(options.Dot){
-                using(var b=new SolidBrush(active?Mint:Muted))g.FillEllipse(b,600,21,8,8);
+                if(active&&options.Bright)using(var glow=new SolidBrush(Color.FromArgb(68,Mint)))g.FillEllipse(glow,596,17,16,16);
+                using(var b=new SolidBrush(!active?Muted:options.Bright?Mint:Color.FromArgb(24,103,85)))g.FillEllipse(b,599,20,10,10);
                 Text(g,activity,615,9,100,32,13,active?Mint:Muted,true);
             }
             string status=info==null?"":info.Quota;
@@ -162,7 +173,9 @@ internal static class Board {
                     }
                 }
             }
-            if(options.Ip)Network(g,h-91,ip,ipStamp,options.MaskIp);
+            if(options.Week)UsageCard(g,UsageY(h,options),options.WeekData,options.WeekStatus,cell??new Point(-1,-1),(nowUtc??DateTime.UtcNow).ToLocalTime());
+            if(options.Reset)ResetCard(g,h-(options.Ip?91:12)-ResetHeight,reset,resetStatus,nowUtc??DateTime.UtcNow);
+            if(options.Ip)Network(g,h-91,ip,ipStamp,options);
         }finally{g.Restore(old);}
     }
 }
@@ -174,6 +187,7 @@ internal sealed class HoverPanel : Form {
     readonly Action refresh;
     readonly Func<RefreshInfo> readStatus;
     bool hot,pressed;
+    Point cell=new Point(-1,-1);
     internal HoverPanel(Appearance p,MonitorFeeds data,ActivityMeter meter,Action refresh=null,Func<RefreshInfo> info=null){
         this.refresh=refresh;readStatus=info;
         pref=p;feeds=data;activity=meter;
@@ -190,7 +204,7 @@ internal sealed class HoverPanel : Form {
         base.WndProc(ref m);
     }
     internal void Reposition(Rectangle anchor,float dpi){
-        int height=Board.Height(pref.Radar,pref.Ip,feeds.Radar.Data);
+        int height=Board.Height(pref.Radar,pref.Ip,feeds.Radar.Data,pref.Reset,pref.Week);
         var frame=Board.Place(Screen.FromRectangle(anchor).WorkingArea,anchor,height,dpi);
         if(frame!=Bounds){
             Bounds=frame;
@@ -205,17 +219,23 @@ internal sealed class HoverPanel : Form {
         page=Math.Max(0,Math.Min(last,page+direction));Invalidate();
     }
     protected override void OnMouseWheel(MouseEventArgs e){Turn(e.Delta>0?-1:1);}
-    int DesignHeight {get{return Board.Height(pref.Radar,pref.Ip,feeds.Radar.Data);}}
+    int DesignHeight {get{return Board.Height(pref.Radar,pref.Ip,feeds.Radar.Data,pref.Reset,pref.Week);}}
     bool Hit(Point pt){return Board.RefreshHit(pt,ClientSize,DesignHeight);}
     bool Ready(){return refresh!=null && (readStatus==null||readStatus().Enabled);}
     protected override void OnMouseMove(MouseEventArgs e){
         base.OnMouseMove(e);
+        if(pref.Week&&ClientSize.Width>0&&ClientSize.Height>0){
+            int h=DesignHeight;
+            var point=new Point(e.X*Board.Width/ClientSize.Width,e.Y*h/ClientSize.Height);
+            var selected=Board.UsageHit(point,Board.UsageY(h,pref));
+            if(selected!=cell){cell=selected;Invalidate();}
+        }
         bool hit=Hit(e.Location);
         if(hot!=hit){hot=hit;Invalidate();}
         Cursor=hit&&Ready()?Cursors.Hand:Cursors.Default;
     }
     protected override void OnMouseLeave(EventArgs e){
-        base.OnMouseLeave(e);hot=false;pressed=false;Cursor=Cursors.Default;Invalidate();
+        base.OnMouseLeave(e);cell=new Point(-1,-1);hot=false;pressed=false;Cursor=Cursors.Default;Invalidate();
     }
     protected override void OnMouseDown(MouseEventArgs e){
         base.OnMouseDown(e);
@@ -241,7 +261,8 @@ internal sealed class HoverPanel : Form {
         string state=active?"用量增加":activity.Available(now)?(activity.Comparable?"用量未增加":"等待对比"):"等待采样";
         RefreshInfo info=readStatus==null?null:readStatus();
         if(hot)Cursor=info!=null&&info.Enabled?Cursors.Hand:Cursors.Default;
-        Board.Draw(e.Graphics,ClientSize,pref,feeds.Radar.Data,feeds.Radar.Status(),feeds.Ip.Data,feeds.Ip.Status(),state,active,page,info,hot,pressed);
+        Board.Draw(e.Graphics,ClientSize,pref,feeds.Radar.Data,feeds.Radar.Status(),feeds.Ip.Data,feeds.Ip.Status(),state,active,page,info,hot,pressed,
+            feeds.Reset.Data,feeds.Reset.Status(true),now,cell);
     }
 }
 // A short-lived timer is armed by WM_MOUSEMOVE. There is no global mouse hook or idle cursor polling.
@@ -253,7 +274,7 @@ internal sealed class HoverController : IDisposable {
     readonly Timer check=new Timer{Interval=65};
     HoverPanel panel;
     IntPtr target;
-    long enter,leave=-1;
+    long enter,leave=-1,lastMinute=-1;
     Rectangle tray;
     float trayDpi;
     readonly Action refresh;
@@ -264,7 +285,7 @@ internal sealed class HoverController : IDisposable {
         check.Tick+=delegate{try{Tick();}catch{Close();}};
     }
     internal void Arm(IntPtr hwnd){
-        if(!pref.Radar&&!pref.Ip)return;
+        if(!pref.Radar&&!pref.Ip&&!pref.Reset&&!pref.Week)return;
         if(check.Enabled && target==hwnd)return;
         if(hwnd==IntPtr.Zero){
             var c=Cursor.Position;
@@ -298,6 +319,18 @@ internal sealed class HoverController : IDisposable {
         if(!open&&time-enter<300)return;
         if(panel==null||panel.IsDisposed)panel=new HoverPanel(pref,feeds,activity,refresh,readStatus);
         panel.Reposition(anchor,dpi);
+        // Advance the countdown while visible, without a web request or an extra timer.
+        if(pref.Reset&&feeds.Reset.Data!=null&&feeds.Reset.Data.Pending!=null){
+            long minute=DateTime.UtcNow.Ticks/TimeSpan.TicksPerMinute;
+            if(lastMinute!=minute){lastMinute=minute;panel.Invalidate();}
+        }
+    }
+    internal void Pulse(){
+        if(panel==null||!panel.Visible)return;
+        float sx=panel.ClientSize.Width/(float)Board.Width;
+        float sy=panel.ClientSize.Height/(float)Board.Height(pref.Radar,pref.Ip,feeds.Radar.Data,pref.Reset,pref.Week);
+        if(pref.Consuming)panel.Invalidate(Rectangle.Ceiling(new RectangleF(590*sx,12*sy,30*sx,26*sy)));
+        if(pref.IpAlert)panel.Invalidate(Rectangle.Ceiling(new RectangleF(30*sx,panel.ClientSize.Height-80*sy,23*sx,20*sy)));
     }
     internal void Update(){if(panel!=null && panel.Visible)panel.Invalidate();}
     internal void Close(){

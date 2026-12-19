@@ -131,7 +131,7 @@ internal sealed class RadarData {
     }
 
     // Framework JSON readers can tolerate a missing closing brace or extra root.
-    static bool Complete(string json) {
+    internal static bool Complete(string json) {
         if (json.Length<2 || json[0]!='{') return false;
         bool quoted=false;
         int depth=0;

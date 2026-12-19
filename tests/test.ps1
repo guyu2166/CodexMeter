@@ -7,10 +7,10 @@ $build = Join-Path $rootDir 'work'
 New-Item -ItemType Directory -Path $build -Force | Out-Null
 Push-Location -LiteralPath $rootDir
 try {
-    foreach ($test in @('QuotaTests','DesignCheck','ThemeCheck','ThemeSheet','ThemeMenuTest','MotionCheck','AlphaCheck','CountdownCheck','DockCheck','RadarTests','IpTests','ActivityCheck','SamplingCheck','HoverCheck','PanelRefreshCheck','LoginStartCheck','AccountRefreshCheck')) {
+    foreach ($test in @('QuotaTests','DesignCheck','ThemeCheck','ThemeSheet','ThemeMenuTest','MotionCheck','AlphaCheck','CountdownCheck','DockCheck','RadarTests','ResetTests','ResetFeedCheck','ResetPanelCheck','IpTests','IpHistoryCheck','LocalActivityCheck','LampCheck','UsageWeekCheck','UsageSamplerCheck','UsagePanelCheck','ActivityCheck','SamplingCheck','HoverCheck','PanelRefreshCheck','LoginStartCheck','AccountRefreshCheck')) {
         $exe = Join-Path $build ($test+'.exe')
         $src = Join-Path $PSScriptRoot ($test+'.cs')
-        & $cc /nologo /codepage:65001 /resource:source\Art.png,LocalQuota.Art.png /resource:source\Classic.png,LocalQuota.Classic.png /target:exe /optimize+ /nowarn:0649 /platform:x64 /r:System.Runtime.Serialization.dll /r:Accessibility.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/main:$test" "/out:$exe" @code $src
+        & $cc /nologo /codepage:65001 /resource:source\Bears.jpg,LocalQuota.Bears.jpg /resource:source\Puppies.png,LocalQuota.Puppies.png /target:exe /optimize+ /nowarn:0649 /platform:x64 /r:System.Runtime.Serialization.dll /r:Accessibility.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/main:$test" "/out:$exe" @code $src
         if ($LASTEXITCODE -ne 0) { throw "Compilation error in $test" }
         & $exe
         if ($LASTEXITCODE -ne 0) { throw "Check failed in $test" }

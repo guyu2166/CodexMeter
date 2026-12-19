@@ -3,7 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 namespace LocalQuota {
-// Static waist-up artwork. Decode the embedded sheet only on the first portrait request.
+// Static mascots are embedded. The optional ten portraits use verified external sheets.
 // Keep a small atlas plus one tiny cached raster per taskbar scale for each design.
 internal static class Portrait {
  static readonly Rectangle[] Crops={
@@ -26,15 +26,59 @@ internal static class Portrait {
     }
     return b;
  }
+ // The author's original comic is embedded unchanged. For the taskbar, only
+ // clear the edge-connected white paper in the visible frame, keeping white fur.
+ static Bitmap BearIcon(Bitmap original){
+    var frame=new Rectangle(49,342,369,299);
+    using(var icon=original.Clone(frame,PixelFormat.Format32bppArgb)){
+        int w=icon.Width,h=icon.Height;
+        var queue=new System.Collections.Generic.Queue<int>();
+        var visited=new bool[w*h];
+        for(int x=0;x<w;x++){queue.Enqueue(x);queue.Enqueue(x+w*(h-1));}
+        for(int y=0;y<h;y++){queue.Enqueue(y*w);queue.Enqueue(y*w+w-1);}
+        while(queue.Count>0){
+            int i=queue.Dequeue();
+            if(visited[i])continue;
+            visited[i]=true;
+            int x=i%w,y=i/w;
+            var c=icon.GetPixel(x,y);
+            if(Math.Min(c.B,Math.Min(c.R,c.G))<224)continue;
+            icon.SetPixel(x,y,Color.Transparent);
+            if(x>0)queue.Enqueue(i-1);
+            if(x<w-1)queue.Enqueue(i+1);
+            if(y>0)queue.Enqueue(i-w);
+            if(y<h-1)queue.Enqueue(i+w);
+        }
+        return new Bitmap(icon);
+    }
+ }
  static Bitmap Get(int id){
-    if(!Themes.IsPortrait(id))throw new ArgumentOutOfRangeException("id");
+    if(!Themes.Available(id)||!Themes.IsPortrait(id))throw new ArgumentOutOfRangeException("id");
     if(cards[id]==null){
+       if(!Themes.IsAnime(id)){
+          string icon=id==21?"LocalQuota.Bears.jpg":"LocalQuota.Puppies.png";
+          using(var stream=typeof(Portrait).Assembly.GetManifestResourceStream(icon))
+          using(var picture=new Bitmap(stream))
+          using(var src=id==21?BearIcon(picture):picture.Clone(new Rectangle(48,84,238,154),PixelFormat.Format32bppArgb)){
+             var canvas=new Bitmap(384,384,PixelFormat.Format32bppPArgb);
+             float k=380f/Math.Max(src.Width,src.Height);
+             float w=src.Width*k,h=src.Height*k;
+             using(var g=Graphics.FromImage(canvas)){
+                g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode=PixelOffsetMode.Half;
+                g.DrawImage(src,new RectangleF((384-w)/2,(384-h)/2,w,h),new RectangleF(0,0,src.Width,src.Height),GraphicsUnit.Pixel);
+             }
+             cards[id]=canvas;
+          }
+          return cards[id];
+       }
        bool newer=id>=12; int first=newer?12:1,offset=newer?5:0;
-       string resource=newer?"LocalQuota.Classic.png":"LocalQuota.Art.png";
-       using(var stream=typeof(Portrait).Assembly.GetManifestResourceStream(resource))
+       int sheet=newer?1:0;
+       using(var stream=AnimePack.Open(sheet))
        using(var src=new Bitmap(stream)){
           for(int j=0;j<5;j++)cards[first+j]=Scale(src,Crops[offset+j],384);
        }
+       AnimePack.Release(sheet);
     }
     return cards[id];
  }

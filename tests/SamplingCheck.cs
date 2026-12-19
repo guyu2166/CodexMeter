@@ -7,7 +7,7 @@ using LocalQuota;
 // Offline only. All times are simulated milliseconds. Synchronization waits only
 // for the mock worker to run, never for a real sampling interval.
 internal static class SamplingCheck {
-    const long HalfHour = 1800000L, Minute = 60000L;
+    const long HalfHour = 1800000L, Minute = 60000L, TenMinutes = 600000L;
     static int passed;
     static void Check(bool ok, string name) {
         if (!ok) throw new Exception("Sampling check failed: " + name);
@@ -16,8 +16,9 @@ internal static class SamplingCheck {
 
     static void Clock() {
         Check(SamplingGate.WebInterval == HalfHour, "website interval");
+        Check(SamplingGate.IpInterval == TenMinutes, "IPPure interval");
         Check(SamplingGate.ActivityInterval == Minute, "activity interval");
-        foreach (long interval in new[] {Minute, HalfHour}) {
+        foreach (long interval in new[] {Minute, TenMinutes, HalfHour}) {
             var gate = new SamplingGate(interval);
             long now = 417;
             Check(gate.Due(now) && gate.Take(now) && gate.Next == now+interval, "first sample");
@@ -49,7 +50,7 @@ internal static class SamplingCheck {
         var ip = new WebSample<string>(delegate {
             int n=Interlocked.Increment(ref addresses);
             return n==2 ? null : "address";
-        },true);
+        },true,SamplingGate.IpInterval);
         Check(!ip.Tick(false,0) && !radar.Tick(false,0), "disabled startup");
         Check(radar.Tick(true,0) && radar.Busy && !ip.Tick(false,0), "radar only");
         Finish(radar,0);
@@ -58,27 +59,29 @@ internal static class SamplingCheck {
         Check(ip.Tick(true,Minute), "independent IP start");
         Finish(ip,Minute);
         Check(ip.Data=="address" && addresses==1, "first address");
-        for (long ms=Minute; ms<HalfHour; ms+=125)
+        for (long ms=Minute; ms<TenMinutes+Minute; ms+=125)
             if (radar.Tick(true,ms) || ip.Tick(true,ms)) throw new Exception("repaint fetched data");
+        Check(!radar.Tick(true,TenMinutes+Minute) && ip.Tick(true,TenMinutes+Minute), "IP due before radar");
+        Finish(ip,TenMinutes+Minute);
+        Check(ip.Failed && ip.Data==null && ip.At==DateTime.MinValue, "address discarded on failure");
+        Check(!ip.Tick(true,2*TenMinutes+Minute-1) && addresses==2, "IP failure does not advance retry");
+        Check(ip.Tick(true,2*TenMinutes+Minute), "IP next scheduled attempt");
+        Finish(ip,2*TenMinutes+Minute);
         Check(radar.Tick(true,HalfHour) && !ip.Tick(true,HalfHour), "independent deadlines");
         Finish(radar,HalfHour);
         Check(radar.Failed && radar.Data=="first table" && radar.At==stamp, "table stale on exception");
-        Check(ip.Tick(true,HalfHour+Minute), "IP due");
-        Finish(ip,HalfHour+Minute);
-        Check(ip.Failed && ip.Data==null && ip.At==DateTime.MinValue, "address discarded on failure");
-        Check(!radar.Tick(true,2*HalfHour-1) && !ip.Tick(true,2*HalfHour+Minute-1)
-            && scores==2 && addresses==2, "failures do not advance retry");
-        Check(radar.Tick(true,2*HalfHour) && ip.Tick(true,2*HalfHour+Minute), "next scheduled attempt");
+        Check(ip.Tick(false,HalfHour+1) && ip.Data==null && ip.At==DateTime.MinValue
+            && !ip.Busy && !ip.Failed && radar.Data=="first table", "IP disabled and cleared");
+        Check(!ip.Tick(true,HalfHour+2) && !ip.Busy && addresses==3, "toggle cannot trigger early query");
+        ip.Tick(false,HalfHour+3);
+        Check(!radar.Tick(true,2*HalfHour-1) && scores==2, "table failure does not advance retry");
+        Check(radar.Tick(true,2*HalfHour), "table next scheduled attempt");
         Finish(radar,2*HalfHour);
-        Finish(ip,2*HalfHour+Minute);
-        Check(!radar.Failed && !ip.Failed && radar.Data=="new table" && ip.Data=="address", "recovery");
-        Check(ip.Tick(false,2*HalfHour+Minute+1) && ip.Data==null && ip.At==DateTime.MinValue
-            && !ip.Busy && !ip.Failed && radar.Data=="new table", "IP disabled and cleared");
-        Check(!ip.Tick(true,2*HalfHour+Minute+2) && !ip.Busy && addresses==3, "toggle cannot trigger early query");
+        Check(!radar.Failed && radar.Data=="new table", "table recovery");
         Check(!radar.Tick(true,3*HalfHour-1) && radar.Tick(false,3*HalfHour) && radar.Data==null, "disable radar independently");
         Check(ip.Tick(true,3*HalfHour+Minute), "IP active while radar disabled");
         Finish(ip,3*HalfHour+Minute);
-        Check(scores==3 && addresses==4, "independent fetch counts");
+        Check(scores==3 && addresses==4 && !ip.Failed && ip.Data=="address", "independent fetch counts and IP recovery");
     }
 
     static void InFlight() {
@@ -156,7 +159,7 @@ internal static class SamplingCheck {
         Check(minute.Take(0)&&!minute.CanForce(14999)&&minute.CanForce(15000),"manual cooldown");
         Check(minute.Take(15000,true)&&!minute.Take(60000)&&minute.Take(75000),"phase restarts from manual activity read");
         int r=0,i=0;
-        var pref=new Appearance();
+        var pref=new Appearance{Reset=false};
         var feeds=new MonitorFeeds(delegate{Interlocked.Increment(ref r);return new RadarData();},
             delegate{Interlocked.Increment(ref i);return new IpData{Address="192.0.2.15"};});
         Check(feeds.Tick(pref,0)&&!feeds.CanForce(pref,20000),"no manual overlap");
@@ -164,12 +167,15 @@ internal static class SamplingCheck {
         Check(!feeds.CanForce(pref,14999)&&!feeds.Tick(pref,1000,true)&&r==1&&i==1,"no rapid clicks");
         Check(feeds.CanForce(pref,15000)&&feeds.Tick(pref,15000,true),"one explicit manual refresh");
         Check(SpinWait.SpinUntil(delegate{feeds.Tick(pref,15000);return !feeds.Radar.Busy&&!feeds.Ip.Busy;},5000),"manual done");
-        Check(!feeds.Tick(pref,HalfHour)&&r==2&&i==2,"manual moves both schedules");
-        pref.Ip=false;feeds.Tick(pref,HalfHour+1);
+        Check(!feeds.Tick(pref,TenMinutes+14999)&&r==2&&i==2,"manual moves both schedules");
+        Check(feeds.Tick(pref,TenMinutes+15000)&&feeds.Ip.Busy&&!feeds.Radar.Busy,"IP scheduled ten minutes after manual");
+        Check(SpinWait.SpinUntil(delegate{feeds.Tick(pref,TenMinutes+15000);return !feeds.Ip.Busy;},5000),"IP refresh done");
+        pref.Ip=false;feeds.Tick(pref,TenMinutes+15001);
         Check(feeds.Ip.Data==null,"clear address when disabled");
+        Check(!feeds.Tick(pref,HalfHour+14999),"radar cooldown independent of IP");
         Check(feeds.Tick(pref,HalfHour+15000),"next 30 minute marker");
         Check(SpinWait.SpinUntil(delegate{feeds.Tick(pref,HalfHour+15000);return !feeds.Radar.Busy;},5000),"next done");
-        Check(r==3&&i==2,"disabled IP not contacted");
+        Check(r==3&&i==3,"disabled IP not contacted");
         feeds.Stop();
         using(var started=new ManualResetEventSlim())
         using(var cancelled=new ManualResetEventSlim()){
@@ -185,8 +191,33 @@ internal static class SamplingCheck {
         }
     }
 
+    static void RateLimit(){
+        var now=new DateTimeOffset(2026,12,19,1,0,0,TimeSpan.Zero);
+        Check(new IpRateLimit(" 1200 ",now).DelayMs==1200000,"Retry-After seconds");
+        Check(new IpRateLimit(now.AddMinutes(17).ToString("r"),now).DelayMs==1020000,"Retry-After HTTP date");
+        foreach(string header in new[]{null,"","-900","1.5","tomorrow",now.AddHours(-1).ToString("r")})
+            Check(new IpRateLimit(header,now).DelayMs==0,"fallback to regular interval");
+        foreach(string header in new[]{null,"5","900",now.AddMinutes(15).ToString("r")}){
+            int calls=0;
+            var ip=new WebSample<string>(delegate{
+                if(Interlocked.Increment(ref calls)==1)throw new IpRateLimit(header,now);
+                return "fresh";
+            },true,SamplingGate.IpInterval);
+            Check(ip.Tick(true,0),"rate limited start");
+            Finish(ip,100);
+            long due=Math.Max(TenMinutes,100+new IpRateLimit(header,now).DelayMs);
+            Check(ip.Failed&&!ip.CanForce(15000)&&!ip.Tick(true,15000,true),"manual cannot bypass 429");
+            ip.Tick(false,15001);
+            Check(!ip.Tick(true,due-1)&&!ip.Tick(true,due-1,true)&&calls==1,"toggle cannot bypass 429");
+            Check(ip.Tick(true,due),"later of Retry-After and ten minutes");
+            Finish(ip,due);
+            Check(ip.Data=="fresh"&&calls==2&&!ip.Failed&&ip.CanForce(due+15000),"returns to ordinary cooldown");
+        }
+    }
+
     static int Main() {
         Manual();
+        RateLimit();
         Clock();
         SwitchesAndFailures();
         InFlight();
